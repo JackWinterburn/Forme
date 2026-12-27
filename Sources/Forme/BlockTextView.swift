@@ -1,0 +1,558 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// The whole document in one text view, so typing, selecting, dictating and correcting are the system's own, across blocks
+/// too.
+///
+/// Typing within a block is left to the system. Anything that adds, removes or changes blocks goes through `edit`, which
+/// rewrites whole paragraphs as one undo step.
+final class BlockTextView: UITextView {
+    /// A place in the document that still means something after blocks have moved.
+    struct Place: Equatable {
+        var block: UUID
+        var offset: Int
+    }
+
+    struct Selection: Equatable {
+        var start: Place
+        var end: Place
+
+        init(_ start: Place, _ end: Place? = nil) {
+            self.start = start
+            self.end = end ?? start
+        }
+
+        init(_ block: UUID, _ offset: Int) { self.init(Place(block: block, offset: offset)) }
+    }
+
+    /// Weak, because the view can stay on screen a moment longer than the document is open.
+    private(set) weak var editor: BlockEditor?
+    let format: BlockText
+    var theme: BlockTheme { format.theme }
+
+    let history = History()
+    private var isLoading = false
+    /// The last change may have left paragraphs that don't know what they are.
+    private var needsRepair = false
+    /// Styles chosen for the next words typed, until the caret goes elsewhere.
+    private var chosen: (location: Int, styles: Set<TextStyle>)?
+    var embedViews: [UUID: (view: UIView, block: Block)] = [:]
+    var checkboxes: [UUID: UIButton] = [:]
+    let hint = UILabel()
+    private var laidOutWidth: CGFloat = 0
+    private var lastHeight: CGFloat = 0
+    private var topInset: CGFloat = 0
+    /// The slash menu, while it's open.
+    var slash: (start: Int, menu: SlashMenu)?
+    /// Where a slash is about to be typed that should open it.
+    var slashTyped: Int?
+    weak var host: BlockEditorHost?
+
+    init(_ editor: BlockEditor) {
+        self.editor = editor
+        format = editor.format
+        super.init(frame: .zero, textContainer: nil)
+        delegate = self
+        history.restore = { [weak self] changes, selection in self?.restore(changes, selection) }
+        textStorage.delegate = self
+        textLayoutManager?.delegate = self
+        backgroundColor = theme.background
+        tintColor = theme.accent
+        font = theme.font(.paragraph)
+        textContainer.lineFragmentPadding = 0
+        alwaysBounceVertical = true
+        contentInsetAdjustmentBehavior = .always
+        keyboardDismissMode = .interactive
+        isFindInteractionEnabled = true
+        // The format bar has these.
+        inputAssistantItem.trailingBarButtonGroups = []
+        allowsEditingTextAttributes = false
+        accessibilityIdentifier = "document"
+        // Dragging words about would carry paragraph ends with it. Pictures and text from elsewhere are taken in below.
+        textDragInteraction?.isEnabled = false
+        if let drop = textDropInteraction { removeInteraction(drop) }
+        addInteraction(UIDropInteraction(delegate: self))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.delegate = self
+        addGestureRecognizer(tap)
+        linkTap = tap
+        hint.isUserInteractionEnabled = false
+        hint.isAccessibilityElement = false
+        addSubview(hint)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.show(view.blocks, keepsHistory: true) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("Made in code") }
+
+    private(set) weak var linkTap: UITapGestureRecognizer?
+
+    override var undoManager: UndoManager? { history }
+
+    // MARK: Reading
+
+    var string: NSString { textStorage.string as NSString }
+    var blocks: [Block] { BlockText.blocks(in: textStorage) }
+
+    func paragraph(at location: Int) -> NSRange {
+        string.length == 0 ? NSRange() : string.paragraphRange(for: NSRange(location: min(max(location, 0), string.length - 1), length: 0))
+    }
+
+    func info(at location: Int) -> BlockInfo {
+        guard textStorage.length > 0 else { return BlockInfo(Block()) }
+        return textStorage.attribute(.block, at: NSMaxRange(paragraph(at: location)) - 1, effectiveRange: nil) as? BlockInfo ?? BlockInfo(Block())
+    }
+
+    /// The last newline says what the last block is, so it can't be selected or replaced.
+    func editable(_ range: NSRange) -> NSRange {
+        let end = max(string.length - 1, 0), start = min(range.location, end)
+        return NSRange(location: start, length: min(NSMaxRange(range), end) - start)
+    }
+
+    /// The whole paragraphs a range touches. A selection that ends right at the start of a block doesn't take that one in.
+    func paragraphs(touching range: NSRange) -> NSRange {
+        let first = paragraph(at: range.location)
+        guard range.length > 0 else { return first }
+        return NSUnionRange(first, paragraph(at: NSMaxRange(range) - 1))
+    }
+
+    func place(at location: Int) -> Place {
+        let range = paragraph(at: location)
+        return Place(block: info(at: location).id, offset: max(location - range.location, 0))
+    }
+
+    func location(of place: Place) -> Int? {
+        var result: Int?
+        BlockText.eachBlock(in: textStorage) { info, range in
+            if result == nil, info.id == place.block { result = range.location + min(place.offset, range.length - 1) }
+        }
+        return result
+    }
+
+    var selection: Selection {
+        let range = editable(selectedRange)
+        return Selection(place(at: range.location), place(at: NSMaxRange(range)))
+    }
+
+    func range(of block: UUID) -> NSRange? { location(of: Place(block: block, offset: 0)).map(paragraph) }
+
+    // MARK: Showing
+
+    func load(_ blocks: [Block]) {
+        isLoading = true
+        let text = format.attributed(blocks.isEmpty ? [Block()] : blocks)
+        BlockText.renumber(text)
+        history.pause { textStorage.setAttributedString(text) }
+        isLoading = false
+        history.removeAllActions()
+        selectedRange = NSRange(location: 0, length: 0)
+        refresh()
+    }
+
+    /// Changes to other contents, touching only the blocks that differ, so the page stays where it is.
+    func show(_ new: [Block], keepsHistory: Bool = false) {
+        closeSlash()
+        let old = blocks, new = new.isEmpty ? [Block()] : new
+        func same(_ a: Block, _ b: Block) -> Bool { !keepsHistory && a.id == b.id && a.hasSameContent(as: b) }
+        let head = zip(old, new).prefix { same($0, $1) }.count
+        let tail = zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { same($0, $1) }.count
+        var ranges: [NSRange] = []
+        BlockText.eachBlock(in: textStorage) { ranges.append($1) }
+        let start = head < ranges.count ? ranges[head].location : string.length
+        let end = tail > 0 ? ranges[ranges.count - tail].location : string.length
+        let selection = selection
+        isLoading = true
+        history.pause {
+            textStorage.beginEditing()
+            textStorage.replaceCharacters(in: NSRange(location: start, length: end - start), with: format.attributed(Array(new[head..<(new.count - tail)])))
+            BlockText.renumber(textStorage)
+            textStorage.endEditing()
+        }
+        isLoading = false
+        select(selection)
+        // Steps from before refer to positions that have moved. When only sizes changed, they haven't.
+        if !keepsHistory { history.removeAllActions() }
+        refresh()
+    }
+
+    func select(_ selection: Selection) {
+        guard let start = location(of: selection.start) else { return selectedRange = editable(selectedRange) }
+        let end = location(of: selection.end) ?? start
+        selectedRange = NSRange(location: min(start, end), length: abs(end - start))
+    }
+
+    // MARK: Changing blocks
+
+    /// Rewrites the blocks a range touches as one undoable step. Every change to the structure of a document comes through
+    /// here.
+    func edit(_ range: NSRange, name: String? = nil, _ change: (inout [Block]) -> Selection?) {
+        let range = paragraphs(touching: range)
+        var blocks = BlockText.blocks(in: textStorage.attributedSubstring(from: range))
+        let before = selection
+        let selection = change(&blocks) ?? before
+        if blocks.isEmpty, range.length == string.length { blocks = [Block()] }
+        chosen = nil
+        history.group(name) {
+            rewrite {
+                textStorage.replaceCharacters(in: range, with: format.attributed(blocks))
+                BlockText.renumber(textStorage)
+            }
+            select(selection)
+        }
+        changed()
+        scrollRangeToVisible(selectedRange)
+    }
+
+    /// Changes the storage directly, telling the keyboard so its suggestions keep up.
+    private func rewrite(_ body: () -> Void) {
+        inputDelegate?.textWillChange(self)
+        isLoading = true
+        textStorage.beginEditing()
+        body()
+        textStorage.endEditing()
+        isLoading = false
+        inputDelegate?.textDidChange(self)
+    }
+
+    private func restore(_ changes: [(range: NSRange, text: NSAttributedString)], _ selection: NSRange) {
+        closeSlash()
+        chosen = nil
+        rewrite {
+            for (range, text) in changes {
+                textStorage.replaceCharacters(in: range, with: text)
+                // The text size may have changed since.
+                format.style(textStorage, in: NSRange(location: range.location, length: text.length))
+            }
+        }
+        selectedRange = editable(selection)
+        changed()
+        scrollRangeToVisible(selectedRange)
+    }
+
+    private func changed() {
+        history.settle(selectedRange)
+        refresh()
+        editor?.changed()
+    }
+
+    /// Catches up with a change to the words or the selection.
+    func refresh() {
+        updateTypingAttributes()
+        updateState()
+        setNeedsLayout()
+    }
+
+    // MARK: Typing attributes
+
+    /// The styles the next words typed will have.
+    var stylesAtCaret: (styles: Set<TextStyle>, link: String?) {
+        let range = editable(selectedRange)
+        if range.length == 0, let chosen, chosen.location == range.location { return (chosen.styles, nil) }
+        let paragraph = paragraph(at: range.location)
+        guard textStorage.length > 0, range.length > 0 || range.location > paragraph.location else { return ([], nil) }
+        let attributes = textStorage.attributes(at: range.length > 0 ? range.location : range.location - 1, effectiveRange: nil)
+        let link = attributes[.target] as? String
+        // Typing inside a link carries it on. Typing after one doesn't.
+        let goesOn = link != nil && textStorage.attribute(.target, at: range.location, effectiveRange: nil) as? String == link
+        return (attributes[.styles] as? Set<TextStyle> ?? [], goesOn ? link : nil)
+    }
+
+    func choose(_ styles: Set<TextStyle>) {
+        chosen = (selectedRange.location, styles)
+        updateTypingAttributes()
+        updateState()
+    }
+
+    private func updateTypingAttributes() {
+        guard markedTextRange == nil, textStorage.length > 0 else { return }
+        if let chosen, chosen.location != selectedRange.location || selectedRange.length > 0 { self.chosen = nil }
+        let info = info(at: selectedRange.location), (styles, link) = stylesAtCaret
+        var attributes = BlockText.look(info.kind, styles, link: link != nil, isDone: info.props["done"]?.bool == true, theme)
+        attributes[.block] = info
+        attributes[.paragraphStyle] = theme.paragraphStyle(info.kind, indent: info.indent)
+        if !styles.isEmpty { attributes[.styles] = styles }
+        if let link { attributes[.target] = link }
+        typingAttributes = attributes
+    }
+
+    /// Return and Markdown are dealt with here and not in `shouldChangeTextIn`. Refusing a key there leaves the keyboard
+    /// thinking the line never ended, and it goes on to correct words that aren't what it thinks they are.
+    override func insertText(_ text: String) {
+        var goesAhead = true
+        // Return over a selection deletes it first, and both are one step.
+        if selectedRange.length > 0, text == "\n" {
+            history.group { goesAhead = shouldType(text, in: editable(selectedRange)) }
+        } else {
+            goesAhead = shouldType(text, in: editable(selectedRange))
+        }
+        guard goesAhead else { return }
+        // A tap that moves the caret makes the system forget these.
+        if typingAttributes[.block] == nil { updateTypingAttributes() }
+        super.insertText(text)
+    }
+
+    func updateState() {
+        let range = editable(selectedRange)
+        var state = BlockEditor.State()
+        var kinds: Set<BlockKind> = [], indents: [Int] = []
+        let touched = paragraphs(touching: range)
+        BlockText.eachBlock(in: textStorage.attributedSubstring(from: touched)) { info, _ in
+            kinds.insert(info.kind)
+            indents.append(info.indent)
+        }
+        state.kind = kinds.count == 1 ? kinds.first : nil
+        if range.length == 0 {
+            (state.styles, _) = stylesAtCaret
+        } else {
+            state.styles = Set(TextStyle.all.filter { style in selectionHas { $0.styles.contains(style) } })
+            state.isLink = selectionHas { $0.link != nil }
+        }
+        state.isEditing = isFirstResponder
+        state.canUndo = history.canUndo
+        state.canRedo = history.canRedo
+        state.canIndent = indents.contains { $0 < Block.maxIndent }
+        state.canOutdent = indents.contains { $0 > 0 }
+        if let editor, state != editor.state { editor.state = state }
+    }
+
+    /// Whether all the words selected are a certain way.
+    func selectionHas(_ test: (RichText.Run) -> Bool) -> Bool {
+        let runs = BlockText.blocks(in: textStorage.attributedSubstring(from: editable(selectedRange))).filter(\.kind.isText).flatMap(\.text.runs)
+        return !runs.isEmpty && runs.allSatisfy(test)
+    }
+
+    // MARK: Layout
+
+    override func layoutSubviews() {
+        if bounds.width != laidOutWidth, bounds.width > 0 {
+            laidOutWidth = bounds.width
+            // Room on the left for the handle that moves a block.
+            let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
+            let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
+            textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
+        }
+        super.layoutSubviews()
+        layoutExtras()
+        // The keyboard came up: keep the caret in sight.
+        if bounds.height < lastHeight, isFirstResponder { DispatchQueue.main.async { [self] in scrollRangeToVisible(selectedRange) } }
+        lastHeight = bounds.height
+    }
+
+    /// Room for floating bars arrives after the text does. At the top, stay at the top.
+    override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        if contentOffset.y <= 1 - topInset { contentOffset.y = -adjustedContentInset.top }
+        topInset = adjustedContentInset.top
+    }
+
+    /// The blocks on screen, with their fragments.
+    func visibleBlocks() -> [(info: BlockInfo, fragment: BlockFragment, location: Int)] {
+        guard let manager = textLayoutManager, let start = manager.textViewportLayoutController.viewportRange?.location else { return [] }
+        let bottom = bounds.maxY - textContainerInset.top + 200
+        var result: [(BlockInfo, BlockFragment, Int)] = []
+        manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            if let fragment = fragment as? BlockFragment, let info = fragment.info {
+                result.append((info, fragment, manager.offset(from: manager.documentRange.location, to: fragment.rangeInElement.location)))
+            }
+            return fragment.layoutFragmentFrame.minY < bottom
+        }
+        return result
+    }
+
+    /// Around a block's words, in this view's coordinates.
+    func frame(of fragment: BlockFragment) -> CGRect {
+        let origin = fragment.layoutFragmentFrame.origin
+        return fragment.textBounds.offsetBy(dx: origin.x + textContainerInset.left, dy: origin.y + textContainerInset.top)
+    }
+
+    /// Puts embeds, tick boxes and the hint over the places kept for them.
+    private func layoutExtras() {
+        guard let editor else { return }
+        var embeds: Set<UUID> = [], boxes: Set<UUID> = []
+        let visible = visibleBlocks()
+        for (info, fragment, _) in visible {
+            if !info.kind.isText {
+                embeds.insert(info.id)
+                let embed = format.embed(info.kind), block = info.block(RichText())
+                let view: UIView
+                if let known = embedViews[info.id] {
+                    view = known.view
+                    if known.block != block { embed.update(view, block, editor: editor) }
+                } else {
+                    view = embed.makeView(block, editor: editor)
+                    view.isUserInteractionEnabled = embed.isInteractive
+                    addSubview(view)
+                }
+                embedViews[info.id] = (view, block)
+                let width = textContainer.size.width - BlockTheme.inset(info.kind, indent: info.indent)
+                view.frame = CGRect(x: textContainerInset.left + BlockTheme.inset(info.kind, indent: info.indent), y: frame(of: fragment).minY,
+                                    width: width, height: embed.height(block, width: width, theme: theme))
+                view.isHidden = false
+            } else if info.kind == .todo, let marker = fragment.markerRect() {
+                boxes.insert(info.id)
+                let button = checkboxes[info.id] ?? makeCheckbox(info.id)
+                let origin = fragment.layoutFragmentFrame.origin
+                button.frame = marker.offsetBy(dx: origin.x + textContainerInset.left, dy: origin.y + textContainerInset.top).insetBy(dx: -4, dy: -4)
+                button.isSelected = info.props["done"]?.bool == true
+                button.accessibilityLabel = button.isSelected ? "Done" : "Not done"
+            }
+        }
+        for (id, entry) in embedViews where !embeds.contains(id) {
+            // Kept while it might scroll back, unless the block has gone.
+            entry.view.isHidden = true
+            if embedViews.count > 40 || range(of: id) == nil {
+                entry.view.removeFromSuperview()
+                embedViews[id] = nil
+            }
+        }
+        for (id, button) in checkboxes where !boxes.contains(id) {
+            button.removeFromSuperview()
+            checkboxes[id] = nil
+        }
+        layoutHint()
+        host?.layoutOverlay(visible)
+    }
+
+    private func makeCheckbox(_ id: UUID) -> UIButton {
+        // The box itself is drawn with the text. This only takes the taps.
+        let button = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleDone(id) })
+        button.accessibilityTraits = .button
+        button.isPointerInteractionEnabled = true
+        addSubview(button)
+        checkboxes[id] = button
+        return button
+    }
+
+    private func layoutHint() {
+        let range = paragraph(at: selectedRange.location), info = info(at: selectedRange.location)
+        let isAlone = string.length <= 1
+        let words: String? = switch info.kind {
+        case .heading1, .heading2, .heading3: BlockCommand.turnInto(info.kind).title
+        case .paragraph: isAlone ? "Write, or press / for blocks" : "Press / for blocks"
+        case .todo: "To do"
+        case .quote, .callout, .code, .bullet, .numbered: nil
+        default: nil
+        }
+        guard let words, range.length <= 1, selectedRange.length == 0, isFirstResponder || isAlone, slash == nil else { return hint.isHidden = true }
+        let caret = caretRect(for: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument)
+        guard caret.minY.isFinite, caret.height.isFinite else { return hint.isHidden = true }
+        hint.isHidden = false
+        hint.text = words
+        hint.font = theme.font(info.kind)
+        hint.textColor = theme.faint
+        hint.sizeToFit()
+        hint.frame.origin = CGPoint(x: caret.minX + 1, y: caret.midY - hint.bounds.height / 2)
+    }
+
+    // MARK: Focus
+
+    override func becomeFirstResponder() -> Bool {
+        defer { refresh() }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        closeSlash()
+        defer { refresh() }
+        return super.resignFirstResponder()
+    }
+}
+
+// MARK: - Text system
+
+extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
+    func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
+        let fragment = BlockFragment(textElement: element, range: element.elementRange)
+        fragment.theme = theme
+        return fragment
+    }
+
+    func textStorage(_ storage: NSTextStorage, willProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int) {
+        guard !isLoading, mask.contains(.editedCharacters) else { return }
+        // Find and replace, Writing Tools and the like can put in paragraphs of their own.
+        if (storage.string as NSString).substring(with: range).contains("\n") || delta < 0 { needsRepair = true }
+        format.style(storage, in: range)
+    }
+
+    func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int) {
+        history.record(storage, isComposing: markedTextRange != nil)
+    }
+
+    /// Deleting a whole word or line can join an image to the words beside it.
+    private func separateEmbeds() {
+        var joined: [NSRange] = []
+        BlockText.eachBlock(in: textStorage) { info, range in
+            if string.substring(with: range).contains(BlockText.object), range.length > 2 || info.kind.isText { joined.append(range) }
+        }
+        for range in joined.reversed() {
+            var embeds: [Block] = []
+            textStorage.enumerateAttribute(.attachment, in: range) { value, _, _ in if let value = value as? EmbedAttachment { embeds.append(value.block) } }
+            history.group(joiningTyping: true) {
+                edit(range) { blocks in
+                    let words = BlockText.richText(textStorage, in: NSRange(location: range.location, length: range.length - 1))
+                    let kind = blocks[0].kind.isText ? blocks[0].kind : .paragraph
+                    blocks = embeds + (words.isEmpty ? [] : [Block(kind, words, indent: blocks[0].indent)])
+                    return nil
+                }
+            }
+        }
+    }
+
+    /// Makes sure every paragraph is a block, no two alike, after a change the system made by itself.
+    private func repair() {
+        guard needsRepair, markedTextRange == nil else { return }
+        needsRepair = false
+        separateEmbeds()
+        var seen: Set<UUID> = [], fixes: [(NSRange, BlockInfo)] = []
+        BlockText.eachBlock(in: textStorage) { info, range in
+            var fixed = info
+            if !seen.insert(info.id).inserted || textStorage.attribute(.block, at: NSMaxRange(range) - 1, effectiveRange: nil) == nil {
+                fixed.id = UUID()
+                seen.insert(fixed.id)
+            }
+            // An embed whose place was typed over is just words now.
+            if !info.kind.isText, textStorage.attribute(.attachment, at: range.location, effectiveRange: nil) == nil { fixed = BlockInfo(Block()) }
+            if fixed != info { fixes.append((range, fixed)) }
+        }
+        let endsInNewline = string.length > 0 && string.character(at: string.length - 1) == 10
+        guard !fixes.isEmpty || !endsInNewline else { return }
+        history.group(joiningTyping: true) {
+            rewrite {
+                if !endsInNewline { textStorage.append(NSAttributedString(string: "\n", attributes: [.block: BlockInfo(Block())])) }
+                for (range, info) in fixes { textStorage.addAttribute(.block, value: info, range: range) }
+                format.style(textStorage, in: NSRange(location: 0, length: textStorage.length))
+                BlockText.renumber(textStorage)
+            }
+        }
+        selectedRange = editable(selectedRange)
+    }
+}
+
+extension BlockTextView: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) {
+        repair()
+        changed()
+        followSlash()
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard !isLoading else { return }
+        let allowed = editable(selectedRange)
+        if allowed != selectedRange, markedTextRange == nil { selectedRange = allowed }
+        history.moved(selectedRange)
+        refresh()
+        followSlash()
+    }
+
+    /// Asked before every key, which `insertText` and `deleteBackward` then deal with, and before changes that don't go
+    /// through either.
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text.count > 1, text.contains(where: \.isNewline) else { return true }
+        selectedRange = editable(range)
+        insert(plain: text)
+        return false
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { host?.scrolled() }
+}
+#endif

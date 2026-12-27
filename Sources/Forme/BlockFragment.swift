@@ -1,0 +1,111 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// Draws one block: its words, and what goes with its kind, such as a bullet, a tick box or the panel behind code.
+final class BlockFragment: NSTextLayoutFragment {
+    var theme = BlockTheme()
+    /// Draws symbols as plain pictures. A tinted symbol is drawn through a mask, which comes out as a solid box in a PDF.
+    var flattensSymbols = false
+
+    private var attributes: [NSAttributedString.Key: Any] {
+        guard let text = (textElement as? NSTextParagraph)?.attributedString, text.length > 0 else { return [:] }
+        return text.attributes(at: 0, effectiveRange: nil)
+    }
+
+    var info: BlockInfo? { attributes[.block] as? BlockInfo }
+
+    /// The lines with words on. After the last newline of all the system adds one more, empty.
+    var writtenLines: [NSTextLineFragment] {
+        let lines = textLineFragments.filter { $0.characterRange.length > 0 }
+        return lines.isEmpty ? Array(textLineFragments.prefix(1)) : lines
+    }
+
+    /// Around the words, in the fragment's own coordinates.
+    var textBounds: CGRect {
+        let lines = writtenLines.map(\.typographicBounds)
+        return lines.dropFirst().reduce(lines.first ?? .zero) { $0.union($1) }
+    }
+
+    private var columnWidth: CGFloat { textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width }
+
+    /// Where a list item's mark goes: a column the width of an indent, on the first line.
+    func markerRect() -> CGRect? {
+        guard let info, info.kind.isList || info.kind == .callout, let line = writtenLines.first else { return nil }
+        let left = BlockTheme.inset(info.kind, indent: info.indent) - (info.kind == .callout ? BlockTheme.calloutIcon : BlockTheme.indentStep) - layoutFragmentFrame.minX
+        let font = theme.font(info.kind)
+        let middle = line.typographicBounds.minY + line.glyphOrigin.y - font.capHeight / 2
+        return CGRect(x: left, y: middle - font.lineHeight / 2, width: BlockTheme.indentStep, height: font.lineHeight)
+    }
+
+    private func panel(_ info: BlockInfo) -> CGRect {
+        let left = CGFloat(info.indent) * BlockTheme.indentStep - layoutFragmentFrame.minX, words = textBounds
+        return CGRect(x: left, y: words.minY - BlockTheme.boxPadding, width: columnWidth - CGFloat(info.indent) * BlockTheme.indentStep,
+                      height: words.height + BlockTheme.boxPadding * 2)
+    }
+
+    override var renderingSurfaceBounds: CGRect {
+        guard let info else { return super.renderingSurfaceBounds }
+        let whole = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: columnWidth, height: layoutFragmentFrame.height)
+        return super.renderingSurfaceBounds.union(whole).union(panel(info))
+    }
+
+    override func draw(at point: CGPoint, in context: CGContext) {
+        UIGraphicsPushContext(context)
+        drawDecoration(at: point)
+        UIGraphicsPopContext()
+        super.draw(at: point, in: context)
+    }
+
+    private func drawDecoration(at point: CGPoint) {
+        let attributes = attributes
+        guard let info = attributes[.block] as? BlockInfo else { return }
+        let font = theme.font(info.kind)
+        switch info.kind {
+        case .quote:
+            let words = textBounds
+            theme.faint.setFill()
+            let left = CGFloat(info.indent) * BlockTheme.indentStep - layoutFragmentFrame.minX
+            UIBezierPath(roundedRect: CGRect(x: point.x + left, y: point.y + words.minY, width: 3, height: words.height), cornerRadius: 1.5).fill()
+        case .code, .callout:
+            theme.fill.setFill()
+            UIBezierPath(roundedRect: panel(info).offsetBy(dx: point.x, dy: point.y), cornerRadius: 10).fill()
+            if info.kind == .callout { symbol("lightbulb", at: point, size: font.pointSize, theme.quiet) }
+        case .bullet:
+            guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y) else { return }
+            let size = font.pointSize * 0.36
+            let dot = CGRect(x: rect.maxX - 11 - size, y: rect.midY - size / 2 + font.capHeight * 0.08, width: size, height: size)
+            theme.text.setFill()
+            theme.text.setStroke()
+            switch info.indent % 3 {
+            case 0: UIBezierPath(ovalIn: dot).fill()
+            case 1: UIBezierPath(ovalIn: dot.insetBy(dx: 0.6, dy: 0.6)).stroke()
+            default: UIBezierPath(rect: dot.insetBy(dx: 0.5, dy: 0.5)).fill()
+            }
+        case .numbered:
+            guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y), let line = writtenLines.first else { return }
+            let text = "\(attributes[.number] as? Int ?? 1)." as NSString
+            let digits = UIFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+            let look: [NSAttributedString.Key: Any] = [.font: digits, .foregroundColor: theme.text]
+            let baseline = point.y + line.typographicBounds.minY + line.glyphOrigin.y
+            text.draw(at: CGPoint(x: rect.maxX - 6 - text.size(withAttributes: look).width, y: baseline - digits.ascender), withAttributes: look)
+        case .todo:
+            let isDone = info.props["done"]?.bool == true
+            symbol(isDone ? "checkmark.square.fill" : "square", at: point, size: font.pointSize * 1.05, isDone ? theme.accent : theme.quiet)
+        default: break
+        }
+    }
+
+    private func symbol(_ name: String, at point: CGPoint, size: CGFloat, _ color: UIColor) {
+        guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y),
+              let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size))?.withTintColor(color, renderingMode: .alwaysOriginal)
+        else { return }
+        let place = CGPoint(x: rect.minX, y: rect.midY - image.size.height / 2)
+        guard flattensSymbols else { return image.draw(at: place) }
+        let settings = UIGraphicsImageRendererFormat()
+        settings.scale = 6
+        settings.opaque = false
+        UIGraphicsImageRenderer(size: image.size, format: settings).image { _ in image.draw(at: .zero) }.draw(at: place)
+    }
+}
+#endif

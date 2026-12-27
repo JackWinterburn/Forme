@@ -1,0 +1,71 @@
+# Design
+
+## One text view
+
+The whole document is one `UITextView`, not a view for each block. That is what lets a selection, a dictated sentence or an autocorrection cross from one block to the next, and it is where editors built from many small text views usually fall down.
+
+Each block is one paragraph. Its details (`BlockInfo`: id, kind, indent and so on) are an attribute on the newline that ends it. Line breaks inside a block are U+2028, so they don't end the paragraph.
+
+`BlockFragment` draws what goes with a kind: bullets, numbers, tick boxes, quote bars and panels. None of it is in the text, so none of it can be selected or copied by accident. The same fragments draw the PDF, so export matches the screen.
+
+`BlockText` converts between blocks and attributed text.
+
+## Changes
+
+- **Typing within a block** is left to the system.
+- **Anything that adds, removes or changes blocks** goes through `BlockTextView.edit`, which rewrites whole paragraphs as one step.
+- **Return, Markdown and Backspace** are handled in `insertText` and `deleteBackward`. Don't handle them by returning false from `shouldChangeTextIn`: the on-screen keyboard loses its place and deletes words when a key it has already counted is refused.
+- **`repair`** runs after changes the system made by itself, and makes sure every paragraph is still a block and no two share an id.
+
+## Undo
+
+The text system's undo remembers positions, and crashes when blocks have changed around it. `History` is an `UndoManager` that ignores what the system registers and records every change to the text itself. Typing is grouped into a few words at a time. Merging in another device's changes clears it.
+
+Changes that leave the document the same, such as the system adjusting a font, aren't recorded.
+
+## Merging
+
+Each block carries a `Version`: how many times each device has changed it. Comparing two versions says whether one follows the other or they were changed apart.
+
+| What happened | Result |
+| --- | --- |
+| Different blocks changed | Both changes are kept |
+| The same block changed on both | Both copies are kept, one after the other |
+| Deleted on one, untouched on the other | Deleted |
+| Deleted on one, changed on the other | Kept |
+
+Merging gives the same answer whichever way round the copies are, so devices agree without talking to each other. It works by block, not by letter: two people typing in the same paragraph at once would get two paragraphs. Live collaboration would need something finer.
+
+## Newer documents
+
+A kind this version doesn't know is kept as it is and shown as a placeholder, so editing a document in an older app doesn't lose it. `BlockDocument.format` is for changes too large for that. Apps should refuse to save over a document whose `format` is higher than `BlockDocument.format`.
+
+## Your own blocks
+
+A block that isn't words is an *embed*. The text holds one character for it, as tall as the embed asks, and the editor keeps a view over that place. Dividers and images are made this way. Tables, drawings, boards and calendars can be too.
+
+```swift
+struct BoardEmbed: BlockEmbed {
+    var isInteractive: Bool { true }
+
+    func height(_ block: Block, width: CGFloat, theme: BlockTheme) -> CGFloat { 320 }
+    func makeView(_ block: Block, editor: BlockEditor) -> UIView { BoardView(block) }
+    func update(_ view: UIView, _ block: Block, editor: BlockEditor) { (view as? BoardView)?.show(block) }
+    func draw(_ block: Block, in rect: CGRect, theme: BlockTheme, image: (String) -> URL?) { /* for PDFs */ }
+}
+
+BlockEditor(document, device: id, embeds: [BlockKind("board"): BoardEmbed()])
+```
+
+Keep small details in `block.props`. Anything large, or shared between documents, belongs in its own file, with only its id in `props`: a board whose cards all lived in one block would be merged as one block.
+
+Not there yet, and needed before a board or calendar is practical:
+
+- A public way for an embed's view to change its own block
+- A way to add your own kinds to the `/` menu
+
+## Limits
+
+- Blocks are in one column. Side-by-side columns don't fit a single text view and would need an embed.
+- Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
+- Code isn't coloured.

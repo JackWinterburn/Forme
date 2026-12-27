@@ -1,0 +1,157 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// Draws a document into a PDF or a picture, with the same layout and drawing as the editor. Always dark words on white.
+@MainActor
+public struct BlockRenderer {
+    public nonisolated static let a4 = CGSize(width: 595, height: 842)
+
+    private let theme: BlockTheme
+    private let format: BlockText
+    private let image: (String) -> URL?
+    private let storage = NSTextContentStorage()
+    private let manager = NSTextLayoutManager()
+    private let supplier: FragmentSupplier
+    private let fragments: [BlockFragment]
+
+    /// - Parameter width: The width of the words, without margins.
+    public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
+        var theme = theme
+        theme.followsTextSize = false
+        self.theme = theme
+        self.image = image
+        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed()].merging(embeds) { $1 })
+        supplier = FragmentSupplier(theme: theme)
+        let container = NSTextContainer(size: CGSize(width: width, height: 0))
+        container.lineFragmentPadding = 0
+        manager.textContainer = container
+        manager.delegate = supplier
+        storage.addTextLayoutManager(manager)
+        let text = format.attributed(document.blocks)
+        BlockText.renumber(text)
+        storage.textStorage?.setAttributedString(text)
+        manager.ensureLayout(for: manager.documentRange)
+        var fragments: [BlockFragment] = []
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
+            if let fragment = fragment as? BlockFragment, fragment.info != nil { fragments.append(fragment) }
+            return true
+        }
+        self.fragments = fragments
+    }
+
+    private final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
+        let theme: BlockTheme
+        init(theme: BlockTheme) { self.theme = theme }
+
+        func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
+            let fragment = BlockFragment(textElement: element, range: element.elementRange)
+            fragment.theme = theme
+            fragment.flattensSymbols = true
+            return fragment
+        }
+    }
+
+    // MARK: Output
+
+    public func pdf(title: String, page: CGSize = BlockRenderer.a4) -> Data {
+        let width = manager.textContainer?.size.width ?? page.width, margin = (page.width - width) / 2
+        let settings = UIGraphicsPDFRendererFormat()
+        settings.documentInfo = [kCGPDFContextTitle as String: title]
+        return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page), format: settings).pdfData { output in
+            for slice in slices(height: page.height - margin * 2) {
+                output.beginPage()
+                let context = output.cgContext
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: page))
+                context.saveGState()
+                context.translateBy(x: margin, y: margin - slice.lowerBound)
+                draw(slice, in: context)
+                addLinks(slice, to: output)
+                context.restoreGState()
+            }
+        }
+    }
+
+    /// The top of the document, for a cover.
+    public func picture(size: CGSize, margin: CGFloat, scale: CGFloat = 1) -> UIImage {
+        let settings = UIGraphicsImageRendererFormat()
+        settings.scale = scale
+        settings.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: settings).image { output in
+            UIColor.white.setFill()
+            output.fill(CGRect(origin: .zero, size: size))
+            output.cgContext.translateBy(x: margin, y: margin)
+            draw(0..<size.height, in: output.cgContext)
+        }
+    }
+
+    private func draw(_ slice: Range<CGFloat>, in context: CGContext) {
+        let width = manager.textContainer?.size.width ?? 0
+        context.saveGState()
+        context.clip(to: CGRect(x: -40, y: slice.lowerBound - (slice.lowerBound == 0 ? 20 : 0), width: width + 80, height: slice.upperBound - slice.lowerBound + (slice.lowerBound == 0 ? 20 : 0)))
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            for fragment in fragments where extent(fragment).overlaps(slice) {
+                let origin = fragment.layoutFragmentFrame.origin
+                fragment.draw(at: origin, in: context)
+                guard let info = fragment.info, !info.kind.isText else { continue }
+                let inset = BlockTheme.inset(info.kind, indent: info.indent), block = info.block(RichText()), embed = format.embed(info.kind)
+                let rect = CGRect(x: inset, y: origin.y + fragment.textBounds.minY, width: width - inset, height: embed.height(block, width: width - inset, theme: theme))
+                UIGraphicsPushContext(context)
+                embed.draw(block, in: rect, theme: theme, image: image)
+                UIGraphicsPopContext()
+            }
+        }
+        context.restoreGState()
+    }
+
+    // MARK: Pages
+
+    /// From the top of a block to the bottom, with the panel around it if there is one.
+    private func extent(_ fragment: BlockFragment) -> Range<CGFloat> {
+        let words = fragment.textBounds.offsetBy(dx: 0, dy: fragment.layoutFragmentFrame.minY)
+        let padding = fragment.info?.kind == .code || fragment.info?.kind == .callout ? BlockTheme.boxPadding : 0
+        return (words.minY - padding)..<max(words.maxY + padding, words.minY - padding + 1)
+    }
+
+    /// Cuts the document into pages: between blocks if possible, never just under a heading, and never so that a single line
+    /// is left on its own.
+    func slices(height: CGFloat) -> [Range<CGFloat>] {
+        guard let last = fragments.last else { return [0..<height] }
+        var cuts: [CGFloat] = []
+        var afterHeading = false
+        for fragment in fragments {
+            let extent = extent(fragment)
+            if !afterHeading { cuts.append(extent.lowerBound) }
+            afterHeading = fragment.info?.kind.isHeading == true
+            let lines = fragment.writtenLines
+            guard lines.count > 3 else { continue }
+            for line in lines[2..<(lines.count - 1)] { cuts.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY) }
+        }
+        let end = extent(last).upperBound
+        var result: [Range<CGFloat>] = []
+        var top: CGFloat = 0
+        while end - top > height {
+            // With nowhere good to cut, as in an enormous image, cut anyway.
+            let cut = cuts.last { $0 > top + 1 && $0 <= top + height } ?? top + height
+            result.append(top..<cut)
+            top = cut
+        }
+        result.append(top..<max(end, top + 1))
+        return result
+    }
+
+    private func addLinks(_ slice: Range<CGFloat>, to output: UIGraphicsPDFRendererContext) {
+        guard let text = storage.textStorage else { return }
+        let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
+        text.enumerateAttribute(.target, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard let link = value as? String, let url = URL(string: link), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+                  let end = manager.location(start, offsetBy: range.length), let words = NSTextRange(location: start, end: end) else { return }
+            manager.enumerateTextSegments(in: words, type: .standard, options: []) { _, rect, _, _ in
+                if slice.contains(rect.midY) { output.setURL(url, for: rect.applying(toPage)) }
+                return true
+            }
+        }
+    }
+}
+#endif

@@ -1,0 +1,89 @@
+# Forme
+
+A block editor for iPad, iPhone and Mac (Catalyst), written in Swift. Everything is a block that can be moved, indented or turned into another kind, as in Notion, but typing, selection, dictation and autocorrect are the system's own.
+
+Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no dependencies.
+
+**Status:** early. The API may still change.
+
+## What it does
+
+- **Blocks:** text, three sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, dividers and images
+- **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
+- **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
+- **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
+- **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
+- **Undo:** covers every change, a few words at a time
+- **Export:** PDF, Markdown and HTML
+- **Merging:** two copies of a document edited apart can be combined without losing words
+- **Your own blocks:** any view can be a block
+
+## Use it
+
+Requires iOS or iPadOS 18, or macOS 15 through Mac Catalyst. Add the package in Xcode, then:
+
+```swift
+import Forme
+import SwiftUI
+
+struct Page: View {
+    @State private var editor = BlockEditor(BlockDocument(), device: "my-ipad")
+
+    var body: some View {
+        BlockEditorView(editor)
+            .safeAreaInset(edge: .bottom) { FormatBar(editor) }
+            .onAppear {
+                editor.onChange = { /* wait for a pause, then save editor.document */ }
+            }
+    }
+}
+```
+
+`BlockDocument` is `Codable`. `device` must always be the same on one device and different on every other, because merging depends on it.
+
+**Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name.
+
+**Menu bar.** Call `BlockMenu.install(in: builder)` from your app delegate's `buildMenu(with:)`. Without it the shortcuts still work.
+
+**Export.** `BlockRenderer(document, width: 475) { … }.pdf(title:)` makes a PDF. `Markdown.write` and `HTML.write` take `document.blocks`.
+
+**Merging.** `BlockDocument.merge(a, b)` combines two copies. `editor.merge(other)` does it while the document is open.
+
+To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
+
+## Shortcuts
+
+| Keys | |
+| --- | --- |
+| ⌘B ⌘I ⌘U | Bold, italic, underline |
+| ⇧⌘X ⇧⌘H ⌘E | Strikethrough, highlight, inline code |
+| ⌘K | Link |
+| ⌥⌘0 | Text |
+| ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings |
+| ⌥⌘4 ⌥⌘5 ⌥⌘6 | To-do, bulleted and numbered lists |
+| ⌥⌘7 ⌥⌘8 ⌥⌘9 | Quote, code, callout |
+| Tab ⇧Tab, or ⌘] ⌘[ | Indent, outdent |
+| ⌥⌘↑ ⌥⌘↓ | Move the block |
+| ⌘D | Duplicate |
+| ⌘↩ | Mark a to-do as done |
+| ⇧↩ | New line in the same block |
+| Esc | Select the block |
+
+## Work on it
+
+```bash
+swift test --filter FormeModelTests
+```
+
+```bash
+xcodebuild -scheme Forme-Package -derivedDataPath build -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M4)' test
+```
+
+The first runs the model's tests on the Mac in about a second. The second also runs the editor's, which need a simulator; use any you have.
+
+| Folder | Holds |
+| --- | --- |
+| `Sources/FormeModel` | Blocks, rich text, merging, Markdown and HTML. No UIKit. |
+| `Sources/Forme` | The editor, menus, format bar and PDF |
+
+[Design](docs/design.md) explains how it works and why.

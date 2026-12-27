@@ -1,0 +1,127 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+import UniformTypeIdentifiers
+
+extension BlockTextView {
+    static let blocksType = "com.jackwinterburn.forme.blocks"
+    private static let filesType = "com.jackwinterburn.forme.files"
+
+    /// What's selected, as blocks. Part of one block is just its words.
+    var selectedBlocks: [Block] {
+        let range = editable(selectedRange)
+        guard range.length > 0 else { return [] }
+        var blocks = BlockText.blocks(in: textStorage.attributedSubstring(from: range))
+        let isPart = blocks.count == 1 && range.length < paragraph(at: range.location).length - 1
+        if isPart, blocks[0].kind.isText { blocks[0] = Block(.paragraph, blocks[0].text) }
+        return blocks
+    }
+
+    override func copy(_ sender: Any?) {
+        let blocks = selectedBlocks
+        guard !blocks.isEmpty else { return }
+        var item: [String: Any] = [UTType.html.identifier: HTML.write(blocks)]
+        // Plain words for a single block, Markdown for more, which keeps lists and headings readable anywhere.
+        item[UTType.utf8PlainText.identifier] = blocks.count == 1 ? blocks[0].text.plain : Markdown.write(blocks)
+        if let data = try? JSONEncoder().encode(blocks) { item[Self.blocksType] = data }
+        // Another document has its own images, so take these along.
+        let files = blocks.compactMap(\.source).reduce(into: [String: Data]()) { files, source in
+            if let url = editor?.image(source), url.isFileURL { files[source] = try? Data(contentsOf: url) }
+        }
+        if !files.isEmpty, let data = try? JSONEncoder().encode(files) { item[Self.filesType] = data }
+        UIPasteboard.general.setItems([item])
+    }
+
+    override func cut(_ sender: Any?) {
+        copy(sender)
+        deleteSelection()
+    }
+
+    override func paste(_ sender: Any?) {
+        let board = UIPasteboard.general
+        if info(at: editable(selectedRange).location).kind == .code, let text = board.string { return insert(plain: text) }
+        if let data = board.data(forPasteboardType: Self.blocksType), let blocks = try? JSONDecoder().decode([Block].self, from: data) {
+            let files = board.data(forPasteboardType: Self.filesType).flatMap { try? JSONDecoder().decode([String: Data].self, from: $0) } ?? [:]
+            for (source, data) in files where (editor?.image(source)).map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true { editor?.onImageFile?(source, data) }
+            return insert(blocks)
+        }
+        let html = Self.html(on: board)
+        if let text = board.string, selectedRange.length > 0, let link = Self.address(text), text.contains("://") { return setLink(link, on: editable(selectedRange)) }
+        if board.hasImages, html == nil, !board.hasStrings {
+            for data in Self.images(on: board) { editor?.onImageData?(data) }
+            return
+        }
+        if let html, case let blocks = HTML.read(html), !blocks.isEmpty { return insert(blocks) }
+        if let blocks = Self.richText(on: board), !blocks.isEmpty { return insert(blocks) }
+        if let text = board.string { insert(markdown: text) }
+    }
+
+    override func pasteAndMatchStyle(_ sender: Any?) { if let text = UIPasteboard.general.string { insert(plain: text) } }
+
+    private static func html(on board: UIPasteboard) -> String? {
+        switch board.value(forPasteboardType: UTType.html.identifier) {
+        case let text as String: text
+        case let data as Data: String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
+        default: nil
+        }
+    }
+
+    static func images(on board: UIPasteboard) -> [Data] {
+        [UTType.png, .jpeg, .heic, .gif, .webP].lazy.compactMap { board.data(forPasteboardType: $0.identifier) }.first.map { [$0] }
+            ?? board.images?.compactMap { $0.pngData() } ?? []
+    }
+
+    /// Rich text from apps that don't offer HTML. Its look says which words are bold, but not which are headings.
+    private static func richText(on board: UIPasteboard) -> [Block]? {
+        guard let data = board.data(forPasteboardType: UTType.rtf.identifier),
+              let text = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil) else { return nil }
+        var lines = [RichText()]
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            var styles: Set<TextStyle> = []
+            let traits = (attributes[.font] as? UIFont)?.fontDescriptor.symbolicTraits ?? []
+            if traits.contains(.traitBold) { styles.insert(.bold) }
+            if traits.contains(.traitItalic) { styles.insert(.italic) }
+            let link = (attributes[.link] as? URL)?.absoluteString ?? attributes[.link] as? String
+            if attributes[.underlineStyle] as? Int ?? 0 != 0, link == nil { styles.insert(.underline) }
+            if attributes[.strikethroughStyle] as? Int ?? 0 != 0 { styles.insert(.strikethrough) }
+            let words = (text.string as NSString).substring(with: range).replacingOccurrences(of: BlockText.object, with: "")
+            for (index, part) in words.components(separatedBy: "\n").enumerated() {
+                if index > 0 { lines.append(RichText()) }
+                lines[lines.count - 1].append(.init(part, styles, link: link.flatMap(address)))
+            }
+        }
+        return lines.map(\.trimmed).filter { !$0.isEmpty }.map { Block(.paragraph, $0) }
+    }
+}
+
+// MARK: - Dropping
+
+extension BlockTextView: UIDropInteractionDelegate {
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        (session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier]) && editor?.onImageData != nil) || session.canLoadObjects(ofClass: NSString.self)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+        if let position = closestPosition(to: session.location(in: self)) { selectedTextRange = textRange(from: position, to: position) }
+        return UIDropProposal(operation: .copy)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        _ = becomeFirstResponder()
+        for item in session.items {
+            let provider = item.itemProvider
+            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, _ in
+                    guard let data else { return }
+                    Task { @MainActor in self?.editor?.onImageData?(data) }
+                }
+            } else if provider.canLoadObject(ofClass: NSString.self) {
+                _ = provider.loadObject(ofClass: NSString.self) { [weak self] text, _ in
+                    guard let text = text as? String else { return }
+                    Task { @MainActor in self?.insert(markdown: text) }
+                }
+            }
+        }
+    }
+}
+#endif

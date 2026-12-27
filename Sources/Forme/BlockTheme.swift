@@ -1,0 +1,79 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// How a document looks. Colours are dynamic, so one theme covers light and dark.
+public struct BlockTheme {
+    public var accent = UIColor.tintColor
+    public var text = UIColor.label
+    public var quiet = UIColor.secondaryLabel
+    public var faint = UIColor.tertiaryLabel
+    public var background = UIColor.systemBackground
+    /// Behind code and callouts.
+    public var fill = UIColor.tertiarySystemFill
+    public var highlight = UIColor.systemYellow.withAlphaComponent(0.35)
+    /// The size of ordinary words, before the reader's own text size setting.
+    public var size: CGFloat = 17
+    /// Off when printing, so a PDF looks the same whoever makes it.
+    public var followsTextSize = true
+    /// The widest a line gets, so long ones stay easy to read.
+    public var columnWidth: CGFloat = 720
+
+    public init() {}
+
+    static let indentStep: CGFloat = 26
+    static let boxPadding: CGFloat = 12
+    static let calloutIcon: CGFloat = 28
+
+    func font(_ kind: BlockKind, _ styles: Set<TextStyle> = []) -> UIFont {
+        let (points, weight, textStyle): (CGFloat, UIFont.Weight, UIFont.TextStyle) = switch kind {
+        case .heading1: (size * 1.76, .bold, .title1)
+        case .heading2: (size * 1.41, .bold, .title2)
+        case .heading3: (size * 1.18, .semibold, .title3)
+        default: (size, .regular, .body)
+        }
+        let isMono = kind == .code || styles.contains(.code)
+        let heavy = styles.contains(.bold) ? (kind.isHeading ? UIFont.Weight.heavy : .bold) : weight
+        var font = isMono ? UIFont.monospacedSystemFont(ofSize: points * 0.9, weight: heavy) : UIFont.systemFont(ofSize: points, weight: heavy)
+        if styles.contains(.italic), let slanted = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+            font = UIFont(descriptor: slanted, size: font.pointSize)
+        }
+        return followsTextSize ? UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font) : font
+    }
+
+    /// Where a block's words start, from the left of the column.
+    static func inset(_ kind: BlockKind, indent: Int) -> CGFloat {
+        CGFloat(indent) * indentStep + {
+            switch kind {
+            case .bullet, .numbered, .todo: indentStep
+            case .quote: 16
+            case .code: boxPadding
+            case .callout: boxPadding + calloutIcon
+            default: 0
+            }
+        }()
+    }
+
+    func paragraphStyle(_ kind: BlockKind, indent: Int) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        let inset = Self.inset(kind, indent: indent)
+        style.firstLineHeadIndent = inset
+        style.headIndent = inset
+        style.lineHeightMultiple = kind.isHeading ? 1.05 : 1.15
+        style.paragraphSpacing = 9
+        switch kind {
+        case .heading1: style.paragraphSpacingBefore = 18
+        case .heading2: style.paragraphSpacingBefore = 14
+        case .heading3: style.paragraphSpacingBefore = 9
+        case .bullet, .numbered, .todo: style.paragraphSpacing = 5
+        case .code, .callout:
+            style.tailIndent = -Self.boxPadding
+            style.paragraphSpacingBefore = Self.boxPadding
+            style.paragraphSpacing = Self.boxPadding + 10
+        case _ where !kind.isText: style.lineHeightMultiple = 1
+        default: break
+        }
+        return style
+    }
+}
+#endif

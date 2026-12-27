@@ -1,0 +1,195 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// Everything a person can do to a document. Menus, shortcuts, the slash menu, toolbars and your own buttons all go through
+/// `BlockEditor.run`.
+public enum BlockCommand: Hashable, Sendable {
+    /// Changes the words selected, or the next ones typed.
+    case style(TextStyle)
+    /// Changes what the blocks at the selection are. For an image or divider, adds one.
+    case turnInto(BlockKind)
+    case indent, outdent
+    case moveUp, moveDown
+    case duplicate, delete
+    case toggleDone
+    case link
+    case addImage
+    case selectBlock
+    case addBlock
+    case undo, redo
+
+    /// The kinds on offer, in order.
+    public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .todo, .bullet, .numbered, .quote, .callout, .code]
+    /// Everything the slash menu offers.
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.addImage, .turnInto(.divider)]
+
+    public var title: String {
+        switch self {
+        case .style(.bold): "Bold"
+        case .style(.italic): "Italic"
+        case .style(.underline): "Underline"
+        case .style(.strikethrough): "Strikethrough"
+        case .style(.highlight): "Highlight"
+        case .style(.code): "Inline code"
+        case .style(let style): style.rawValue.capitalized
+        case .turnInto(.paragraph): "Text"
+        case .turnInto(.heading1): "Heading 1"
+        case .turnInto(.heading2): "Heading 2"
+        case .turnInto(.heading3): "Heading 3"
+        case .turnInto(.todo): "To-do list"
+        case .turnInto(.bullet): "Bulleted list"
+        case .turnInto(.numbered): "Numbered list"
+        case .turnInto(.quote): "Quote"
+        case .turnInto(.callout): "Callout"
+        case .turnInto(.code): "Code"
+        case .turnInto(.divider): "Divider"
+        case .turnInto(let kind): kind.rawValue.capitalized
+        case .indent: "Indent"
+        case .outdent: "Outdent"
+        case .moveUp: "Move up"
+        case .moveDown: "Move down"
+        case .duplicate: "Duplicate"
+        case .delete: "Delete"
+        case .toggleDone: "Mark as done"
+        case .link: "Link"
+        case .addImage: "Image"
+        case .selectBlock: "Select block"
+        case .addBlock: "Add a block"
+        case .undo: "Undo"
+        case .redo: "Redo"
+        }
+    }
+
+    /// Its icon. Headings are H1, H2 and H3, which the system has no symbols for.
+    public var image: UIImage {
+        let level: String? = switch self {
+        case .turnInto(.heading1): "H1"
+        case .turnInto(.heading2): "H2"
+        case .turnInto(.heading3): "H3"
+        default: nil
+        }
+        guard let level else { return UIImage(systemName: symbol) ?? UIImage() }
+        let words = NSAttributedString(string: level, attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .semibold)])
+        let size = words.size()
+        return UIGraphicsImageRenderer(size: size).image { _ in words.draw(at: .zero) }.withRenderingMode(.alwaysTemplate)
+    }
+
+    /// The system symbol closest to it.
+    public var symbol: String {
+        switch self {
+        case .style(.bold): "bold"
+        case .style(.italic): "italic"
+        case .style(.underline): "underline"
+        case .style(.strikethrough): "strikethrough"
+        case .style(.highlight): "highlighter"
+        case .style: "chevron.left.forwardslash.chevron.right"
+        case .turnInto(.paragraph): "text.alignleft"
+        case .turnInto(.heading1), .turnInto(.heading2), .turnInto(.heading3): "textformat.size"
+        case .turnInto(.todo): "checklist"
+        case .turnInto(.bullet): "list.bullet"
+        case .turnInto(.numbered): "list.number"
+        case .turnInto(.quote): "text.quote"
+        case .turnInto(.callout): "lightbulb"
+        case .turnInto(.code): "curlybraces"
+        case .turnInto(.divider): "minus"
+        case .turnInto: "square.dashed"
+        case .indent: "increase.indent"
+        case .outdent: "decrease.indent"
+        case .moveUp: "arrow.up"
+        case .moveDown: "arrow.down"
+        case .duplicate: "plus.square.on.square"
+        case .delete: "trash"
+        case .toggleDone: "checkmark.square"
+        case .link: "link"
+        case .addImage: "photo"
+        case .selectBlock: "selection.pin.in.out"
+        case .addBlock: "plus"
+        case .undo: "arrow.uturn.backward"
+        case .redo: "arrow.uturn.forward"
+        }
+    }
+
+    /// Other words people might type to find it.
+    var aliases: [String] {
+        switch self {
+        case .turnInto(.paragraph): ["paragraph", "plain", "body"]
+        case .turnInto(.heading1): ["h1", "title"]
+        case .turnInto(.heading2): ["h2", "subtitle"]
+        case .turnInto(.heading3): ["h3"]
+        case .turnInto(.todo): ["todo", "checkbox", "task", "checklist"]
+        case .turnInto(.bullet): ["ul", "points", "unordered"]
+        case .turnInto(.numbered): ["ol", "ordered"]
+        case .turnInto(.callout): ["note", "info", "box"]
+        case .turnInto(.divider): ["line", "rule", "separator", "hr"]
+        case .addImage: ["photo", "picture"]
+        default: []
+        }
+    }
+
+    /// What to type for it at the start of a block, shown beside it in the slash menu.
+    var typed: String? {
+        switch self {
+        case .turnInto(.heading1): "#"
+        case .turnInto(.heading2): "##"
+        case .turnInto(.heading3): "###"
+        case .turnInto(.todo): "[]"
+        case .turnInto(.bullet): "-"
+        case .turnInto(.numbered): "1."
+        case .turnInto(.quote): ">"
+        case .turnInto(.code): "```"
+        case .turnInto(.divider): "---"
+        default: nil
+        }
+    }
+
+    // MARK: Shortcuts
+
+    static let shortcuts: [(command: BlockCommand, input: String, modifiers: UIKeyModifierFlags)] = [
+        (.style(.bold), "b", .command), (.style(.italic), "i", .command), (.style(.underline), "u", .command),
+        (.style(.strikethrough), "x", [.command, .shift]), (.style(.highlight), "h", [.command, .shift]), (.style(.code), "e", .command),
+        (.link, "k", .command),
+        (.turnInto(.paragraph), "0", [.command, .alternate]), (.turnInto(.heading1), "1", [.command, .alternate]),
+        (.turnInto(.heading2), "2", [.command, .alternate]), (.turnInto(.heading3), "3", [.command, .alternate]),
+        (.turnInto(.todo), "4", [.command, .alternate]), (.turnInto(.bullet), "5", [.command, .alternate]),
+        (.turnInto(.numbered), "6", [.command, .alternate]), (.turnInto(.quote), "7", [.command, .alternate]),
+        (.turnInto(.code), "8", [.command, .alternate]), (.turnInto(.callout), "9", [.command, .alternate]),
+        (.indent, "]", .command), (.outdent, "[", .command),
+        (.moveUp, UIKeyCommand.inputUpArrow, [.alternate, .command]), (.moveDown, UIKeyCommand.inputDownArrow, [.alternate, .command]),
+        (.duplicate, "d", .command), (.toggleDone, "\r", .command),
+    ]
+
+    var keyCommand: UIKeyCommand? {
+        guard let index = Self.shortcuts.firstIndex(where: { $0.command == self }) else { return nil }
+        let shortcut = Self.shortcuts[index]
+        let command = UIKeyCommand(title: title, image: image, action: #selector(BlockTextView.runShortcut(_:)),
+                                   input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+}
+
+/// The Format menu, for an app to put in its menu bar. It acts on whichever document has the caret, and is dimmed when none has.
+@MainActor
+public enum BlockMenu {
+    /// Set once the menu is in use, because the same shortcut can't be offered twice.
+    private(set) static var isInstalled = false
+
+    /// Call from `buildMenu(with:)`. Takes the place of the system's own Format menu, which not every app is given.
+    public static func install(in builder: UIMenuBuilder) {
+        guard builder.menu(for: .edit) != nil else { return }
+        builder.remove(menu: .format)
+        builder.insertSibling(make(), afterMenu: .edit)
+        isInstalled = true
+    }
+
+    static func make() -> UIMenu {
+        func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap(\.keyCommand)) }
+        return UIMenu(title: "Format", identifier: .format, children: [
+            group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .link]),
+            group(BlockCommand.kinds.map { .turnInto($0) }),
+            group([.toggleDone, .indent, .outdent, .moveUp, .moveDown, .duplicate]),
+        ])
+    }
+}
+#endif

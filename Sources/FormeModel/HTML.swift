@@ -1,0 +1,334 @@
+import Foundation
+
+/// Blocks to and from HTML, which is what browsers and word processors put on the clipboard.
+///
+/// Reading is a small, forgiving parser rather than WebKit's: it runs anywhere, takes no time to start and never fetches
+/// anything from the network.
+public enum HTML {
+    // MARK: Writing
+
+    public static func write(_ blocks: [Block]) -> String {
+        var result = ""
+        var open: [String] = []
+        for block in blocks {
+            if block.kind.isList {
+                let tag = block.kind == .numbered ? "ol" : "ul"
+                while open.count > block.indent + 1 { result += "</\(open.removeLast())>" }
+                if open.count == block.indent + 1, open.last != tag { result += "</\(open.removeLast())>" }
+                while open.count < block.indent + 1 {
+                    result += "<\(tag)>"
+                    open.append(tag)
+                }
+                let box = block.kind == .todo ? "<input type=\"checkbox\"\(block.isDone ? " checked" : "")> " : ""
+                result += "<li>\(box)\(inline(block.text))</li>"
+                continue
+            }
+            while let tag = open.popLast() { result += "</\(tag)>" }
+            let text = inline(block.text)
+            switch block.kind {
+            case .heading1: result += "<h1>\(text)</h1>"
+            case .heading2: result += "<h2>\(text)</h2>"
+            case .heading3: result += "<h3>\(text)</h3>"
+            case .quote: result += "<blockquote>\(text)</blockquote>"
+            case .callout: result += "<aside>\(text)</aside>"
+            case .code: result += "<pre><code>\(escaped(block.text.plain))</code></pre>"
+            case .divider: result += "<hr>"
+            case .image: break
+            default: result += "<p>\(text)</p>"
+            }
+        }
+        while let tag = open.popLast() { result += "</\(tag)>" }
+        return result
+    }
+
+    private static let tags: [(TextStyle, String)] = [(.highlight, "mark"), (.bold, "strong"), (.italic, "em"), (.underline, "u"), (.strikethrough, "s"), (.code, "code")]
+
+    private static func inline(_ text: RichText) -> String {
+        text.runs.map { run in
+            var html = escaped(run.text).replacingOccurrences(of: "\n", with: "<br>")
+            for (style, tag) in tags.reversed() where run.styles.contains(style) { html = "<\(tag)>\(html)</\(tag)>" }
+            if let link = run.link { html = "<a href=\"\(escaped(link))\">\(html)</a>" }
+            return html
+        }.joined()
+    }
+
+    private static func escaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    // MARK: Reading
+
+    public static func read(_ html: String) -> [Block] {
+        var reader = Reader()
+        reader.read(html)
+        return reader.blocks
+    }
+
+    private struct Element {
+        var name: String
+        var styles: Set<TextStyle> = []
+        /// Google Docs wraps everything in a bold tag that says it isn't bold.
+        var removes: Set<TextStyle> = []
+        var link: String?
+    }
+
+    private struct Reader {
+        var blocks: [Block] = []
+        private var stack: [Element] = []
+        private var text = RichText()
+        /// The kind of the block being read, if something said.
+        private var kind: BlockKind?
+        private var done = false
+        private var pendingSpace = false
+
+        private static let blockTags: Set<String> = [
+            "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "aside", "pre", "hr", "table", "tr", "section",
+            "article", "header", "footer", "main", "nav", "figure", "figcaption", "body", "dl", "dt", "dd", "details", "summary",
+        ]
+        private static let voidTags: Set<String> = ["br", "hr", "img", "input", "meta", "link", "col", "wbr", "source", "area", "base", "embed"]
+        private static let skipped: Set<String> = ["script", "style", "head", "title", "svg", "noscript", "template"]
+
+        private func isInside(_ names: String...) -> Bool { stack.contains { names.contains($0.name) } }
+        private var listDepth: Int { stack.filter { $0.name == "ul" || $0.name == "ol" }.count }
+
+        mutating func read(_ html: String) {
+            var rest = Substring(html)
+            while !rest.isEmpty {
+                guard rest.first == "<" else {
+                    let end = rest.firstIndex(of: "<") ?? rest.endIndex
+                    add(HTML.unescaped(String(rest[..<end])))
+                    rest = rest[end...]
+                    continue
+                }
+                if rest.hasPrefix("<!--") {
+                    rest = rest.range(of: "-->").map { rest[$0.upperBound...] } ?? ""
+                    continue
+                }
+                guard let (tag, after) = HTML.tag(rest) else {
+                    add("<")
+                    rest = rest.dropFirst()
+                    continue
+                }
+                rest = after
+                if tag.closes {
+                    close(tag.name)
+                } else if Self.skipped.contains(tag.name), !tag.closesItself {
+                    rest = rest.range(of: "</\(tag.name)", options: .caseInsensitive).map { rest[$0.lowerBound...] } ?? ""
+                } else {
+                    open(tag)
+                }
+            }
+            finish()
+        }
+
+        private mutating func open(_ tag: Tag) {
+            let name = tag.name
+            switch name {
+            case "br":
+                if isInside("pre") || !text.isEmpty { text.append(.init("\n")) }
+                pendingSpace = false
+                return
+            case "hr":
+                finish()
+                blocks.append(Block(.divider))
+                return
+            case "input":
+                if tag.attributes["type"]?.lowercased() == "checkbox" {
+                    kind = .todo
+                    done = tag.attributes["checked"] != nil
+                }
+                return
+            case "td", "th":
+                if !text.isEmpty { text.append(.init(" | ")) }
+                pendingSpace = false
+            default: break
+            }
+            guard !Self.voidTags.contains(name) else { return }
+            // Within a list item, quote or code, a paragraph is a new line only if there's already something there.
+            if Self.blockTags.contains(name) { finish() }
+            var element = Element(name: name)
+            switch name {
+            case "b", "strong", "th": element.styles = [.bold]
+            case "i", "em", "cite": element.styles = [.italic]
+            case "u", "ins": element.styles = [.underline]
+            case "s", "strike", "del": element.styles = [.strikethrough]
+            case "mark": element.styles = [.highlight]
+            case "code", "kbd", "samp", "tt": if !isInside("pre") { element.styles = [.code] }
+            case "a": element.link = tag.attributes["href"].flatMap { HTML.isSafe($0) ? $0 : nil }
+            case "h1": kind = .heading1
+            case "h2": kind = .heading2
+            case "h3", "h4", "h5", "h6": kind = .heading3
+            case "pre": kind = .code
+            case "blockquote": kind = .quote
+            case "aside": kind = .callout
+            case "li":
+                kind = stack.last { $0.name == "ul" || $0.name == "ol" }?.name == "ol" ? .numbered : .bullet
+                switch tag.attributes["aria-checked"] ?? tag.attributes["data-checked"] {
+                case "true": (kind, done) = (.todo, true)
+                case "false": kind = .todo
+                default: break
+                }
+            default: break
+            }
+            if let css = tag.attributes["style"]?.lowercased().replacingOccurrences(of: " ", with: "") {
+                if css.contains("font-weight:bold") || css.firstMatch(of: /font-weight:[6-9]00/) != nil { element.styles.insert(.bold) }
+                if css.contains("font-weight:normal") || css.contains("font-weight:400") { element.removes.insert(.bold); element.styles.remove(.bold) }
+                if css.contains("font-style:italic") { element.styles.insert(.italic) }
+                if css.firstMatch(of: /text-decoration[a-z-]*:[^;]*underline/) != nil, name != "a", !isInside("a") { element.styles.insert(.underline) }
+                if css.firstMatch(of: /text-decoration[a-z-]*:[^;]*line-through/) != nil { element.styles.insert(.strikethrough) }
+            }
+            stack.append(element)
+        }
+
+        private mutating func close(_ name: String) {
+            guard let index = stack.lastIndex(where: { $0.name == name }) else { return }
+            if Self.blockTags.contains(name) { finish() }
+            stack.removeSubrange(index...)
+        }
+
+        private mutating func add(_ string: String) {
+            let link = stack.last { $0.link != nil }?.link
+            var styles: Set<TextStyle> = []
+            for element in stack { styles = styles.subtracting(element.removes).union(element.styles) }
+            if isInside("pre") {
+                text.append(.init(string))
+                return
+            }
+            // White space in HTML only separates words.
+            var body = ""
+            for character in string {
+                if character.isWhitespace, character != "\u{A0}" {
+                    pendingSpace = true
+                } else {
+                    if pendingSpace {
+                        if !body.isEmpty {
+                            body.append(" ")
+                        } else if let last = text.runs.last, last.text.last != "\n" {
+                            // A space between two looks takes neither, or underlines and links would trail off.
+                            text.append(.init(" ", styles.intersection(last.styles), link: link == last.link ? link : nil))
+                        }
+                    }
+                    pendingSpace = false
+                    body.append(character == "\u{A0}" ? " " : character)
+                }
+            }
+            text.append(.init(body, styles, link: link))
+        }
+
+        /// Ends the block being read.
+        private mutating func finish() {
+            defer {
+                text = RichText()
+                pendingSpace = false
+            }
+            var body = text
+            if isInside("pre") {
+                let plain = body.plain
+                body = RichText(plain.hasSuffix("\n") ? String(plain.dropLast()) : plain)
+            } else {
+                body = body.trimmed
+            }
+            guard !body.isEmpty else { return }
+            let fallback: BlockKind = isInside("pre") ? .code : isInside("blockquote") ? .quote : isInside("aside") ? .callout : .paragraph
+            let kind = kind ?? fallback
+            // Paragraphs of one quote belong together.
+            if self.kind == nil, kind.holdsLines, blocks.last?.kind == kind {
+                blocks[blocks.count - 1].text = .joined([blocks[blocks.count - 1].text, body])
+            } else {
+                var block = Block(kind, body, indent: kind.isList ? min(max(listDepth - 1, 0), Block.maxIndent) : 0)
+                if done, kind == .todo { block.isDone = true }
+                blocks.append(block)
+            }
+            self.kind = nil
+            done = false
+        }
+    }
+
+    // MARK: Pieces
+
+    private struct Tag {
+        var name: String
+        var closes: Bool
+        var closesItself: Bool
+        var attributes: [String: String]
+    }
+
+    private static func tag(_ text: Substring) -> (Tag, Substring)? {
+        var rest = text.dropFirst()
+        let closes = rest.first == "/"
+        if closes { rest = rest.dropFirst() }
+        guard let first = rest.first, first.isLetter || first == "!" || first == "?" else { return nil }
+        let name = rest.prefix { !$0.isWhitespace && $0 != ">" && $0 != "/" }
+        rest = rest.dropFirst(name.count)
+        var attributes: [String: String] = [:]
+        var closesItself = false
+        while let character = rest.first, character != ">" {
+            if character.isWhitespace || character == "/" {
+                closesItself = character == "/"
+                rest = rest.dropFirst()
+                continue
+            }
+            closesItself = false
+            let key = rest.prefix { !$0.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" }
+            guard !key.isEmpty else { rest = rest.dropFirst(); continue }
+            rest = rest.dropFirst(key.count)
+            var value = ""
+            let ahead = rest.drop(while: \.isWhitespace)
+            if ahead.first == "=" {
+                rest = ahead.dropFirst().drop(while: \.isWhitespace)
+                if let quote = rest.first, quote == "\"" || quote == "'" {
+                    rest = rest.dropFirst()
+                    let end = rest.firstIndex(of: quote) ?? rest.endIndex
+                    value = String(rest[..<end])
+                    rest = end < rest.endIndex ? rest[rest.index(after: end)...] : ""
+                } else {
+                    let raw = rest.prefix { !$0.isWhitespace && $0 != ">" }
+                    value = String(raw)
+                    rest = rest.dropFirst(raw.count)
+                }
+            }
+            attributes[key.lowercased()] = unescaped(value)
+        }
+        guard !rest.isEmpty else { return nil }
+        return (Tag(name: name.lowercased(), closes: closes, closesItself: closesItself, attributes: attributes), rest.dropFirst())
+    }
+
+    /// Only links that open something, so nothing pasted can carry a script.
+    static func isSafe(_ link: String) -> Bool {
+        guard let scheme = URL(string: link)?.scheme?.lowercased() else { return false }
+        return ["http", "https", "mailto", "tel"].contains(scheme)
+    }
+
+    private static let entities = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{A0}", "ndash": "–", "mdash": "—", "hellip": "…",
+        "lsquo": "‘", "rsquo": "’", "ldquo": "“", "rdquo": "”", "bull": "•", "middot": "·", "copy": "©", "reg": "®", "trade": "™",
+        "euro": "€", "pound": "£", "deg": "°", "times": "×", "divide": "÷", "frac12": "½", "eacute": "é", "egrave": "è", "agrave": "à",
+        "ccedil": "ç", "uuml": "ü", "ouml": "ö", "auml": "ä", "ntilde": "ñ", "larr": "←", "rarr": "→", "zwnj": "\u{200C}", "shy": "\u{AD}",
+    ]
+
+    private static func unescaped(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var result = ""
+        var rest = Substring(text)
+        while let start = rest.firstIndex(of: "&") {
+            result += rest[..<start]
+            rest = rest[start...]
+            guard let end = rest.prefix(12).firstIndex(of: ";") else {
+                result.append("&")
+                rest = rest.dropFirst()
+                continue
+            }
+            let name = String(rest[rest.index(after: rest.startIndex)..<end])
+            let code = name.hasPrefix("#x") || name.hasPrefix("#X") ? UInt32(name.dropFirst(2), radix: 16) : name.hasPrefix("#") ? UInt32(name.dropFirst()) : nil
+            if let value = entities[name] ?? code.flatMap(Unicode.Scalar.init).map({ String(Character($0)) }) {
+                result += value
+                rest = rest[rest.index(after: end)...]
+            } else {
+                result.append("&")
+                rest = rest.dropFirst()
+            }
+        }
+        return result + rest
+    }
+}

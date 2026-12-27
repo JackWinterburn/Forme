@@ -1,0 +1,315 @@
+import Foundation
+
+/// Blocks to and from Markdown, for pasting, export and other apps.
+public enum Markdown {
+    // MARK: Writing
+
+    /// `image` gives the address to write for an image's source.
+    public static func write(_ blocks: [Block], image: (String) -> String = { $0 }) -> String {
+        var result = ""
+        var previous: Block?
+        var numbers: [Int: Int] = [:]
+        for block in blocks {
+            numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
+            if let previous { result += previous.kind.isList && block.kind.isList ? "\n" : "\n\n" }
+            let pad = block.kind.isList ? String(repeating: "    ", count: block.indent) : ""
+            let text = inline(block.text)
+            func lines(_ prefix: String) -> String { text.components(separatedBy: "\n").map { prefix + $0 }.joined(separator: "\n") }
+            let hung = text.replacingOccurrences(of: "\n", with: "\\\n" + pad + "    ")
+            switch block.kind {
+            case .heading1: result += "# " + text.replacingOccurrences(of: "\n", with: " ")
+            case .heading2: result += "## " + text.replacingOccurrences(of: "\n", with: " ")
+            case .heading3: result += "### " + text.replacingOccurrences(of: "\n", with: " ")
+            case .bullet: result += pad + "- " + hung
+            case .todo: result += pad + (block.isDone ? "- [x] " : "- [ ] ") + hung
+            case .numbered:
+                numbers[block.indent, default: 0] += 1
+                result += pad + "\(numbers[block.indent]!). " + hung
+            case .quote: result += lines("> ")
+            case .callout: result += "> [!NOTE]\n" + lines("> ")
+            case .code:
+                let code = block.text.plain
+                let fence = code.contains("```") ? "````" : "```"
+                result += fence + "\n" + code + "\n" + fence
+            case .divider: result += "---"
+            case .image: result += "![\(block.text.plain)](\(image(block.source ?? "")))"
+            default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
+            }
+            previous = block
+        }
+        return result
+    }
+
+    /// Plain words that would be read back as a heading or a list.
+    private static func startsLikeMarkup(_ text: String) -> Bool {
+        text.firstMatch(of: /^(#{1,6} |[-+] |>|---$)/) != nil
+    }
+
+    private static func delimiters(_ style: TextStyle) -> (String, String) {
+        switch style {
+        case .bold: ("**", "**")
+        case .italic: ("*", "*")
+        case .strikethrough: ("~~", "~~")
+        case .highlight: ("==", "==")
+        case .underline: ("<u>", "</u>")
+        default: ("", "")
+        }
+    }
+
+    /// Each line is written on its own, because styles can't cross a line break in Markdown.
+    static func inline(_ text: RichText) -> String { text.lines.map(line).joined(separator: "\n") }
+
+    private static func line(_ text: RichText) -> String {
+        var result = ""
+        var open: [TextStyle] = []
+        var link: String?
+        func close(until keep: (TextStyle) -> Bool) {
+            while let index = open.firstIndex(where: { !keep($0) }), index < open.count { result += delimiters(open.removeLast()).1 }
+        }
+        for run in text.runs {
+            // Markers have to touch the words, so spaces at the edges go outside them.
+            let body = run.text
+            let lead = String(body.prefix(while: \.isWhitespace))
+            let words = String(body.dropFirst(lead.count).reversed().drop(while: \.isWhitespace).reversed())
+            let tail = String(body.dropFirst(lead.count + words.count))
+            guard !words.isEmpty else {
+                close { run.styles.contains($0) }
+                result += body
+                continue
+            }
+            close { run.styles.contains($0) && link == run.link }
+            if link != run.link {
+                if let link { result += "](\(link))" }
+                link = nil
+            }
+            result += lead
+            if link == nil, let target = run.link {
+                result += "["
+                link = target
+            }
+            for style in TextStyle.all where style != .code && run.styles.contains(style) && !open.contains(style) {
+                result += delimiters(style).0
+                open.append(style)
+            }
+            if run.styles.contains(.code) {
+                let fence = words.contains("`") ? "``" : "`"
+                result += fence + words + fence
+            } else {
+                result += escaped(words)
+            }
+            // The next run opens what it needs again.
+            if !tail.isEmpty {
+                close { _ in false }
+                if let target = link { result += "](\(target))"; link = nil }
+                result += tail
+            }
+        }
+        close { _ in false }
+        if let link { result += "](\(link))" }
+        return result
+    }
+
+    private static func escaped(_ text: String) -> String {
+        var result = ""
+        let characters = Array(text)
+        for (index, character) in characters.enumerated() {
+            let next = characters.indices.contains(index + 1) ? characters[index + 1] : nil
+            switch character {
+            case "\\", "*", "`", "[", "]": result += "\\"
+            case "_" where index == 0 || next == nil || !characters[index - 1].isLetterOrNumber || !next!.isLetterOrNumber: result += "\\"
+            case "~" where next == "~", "=" where next == "=", "<" where next?.isLetter == true || next == "/": result += "\\"
+            default: break
+            }
+            result.append(character)
+        }
+        return result
+    }
+
+    // MARK: Reading
+
+    public static func read(_ markdown: String) -> [Block] {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+        var blocks: [Block] = []
+        var index = 0
+        /// How far each level of the list so far was indented, because people use two spaces, four or a tab.
+        var levels: [Int] = []
+        while index < lines.count {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            defer { index += 1 }
+            guard !trimmed.isEmpty else { continue }
+
+            if let fence = trimmed.prefixMatch(of: /(`{3,}|~{3,})[^`]*$/) {
+                let marker = String(fence.1)
+                var code: [String] = []
+                index += 1
+                while index < lines.count, !(lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(marker)) {
+                    code.append(lines[index])
+                    index += 1
+                }
+                blocks.append(Block(.code, RichText(code.joined(separator: "\n"))))
+                levels = []
+                continue
+            }
+            if trimmed.wholeMatch(of: /(-\s*){3,}|(\*\s*){3,}|(_\s*){3,}/) != nil {
+                blocks.append(Block(.divider))
+                levels = []
+                continue
+            }
+            if let heading = trimmed.wholeMatch(of: /(#{1,6})\s+(.*?)(\s+#+)?/) {
+                let kind: BlockKind = heading.1.count == 1 ? .heading1 : heading.1.count == 2 ? .heading2 : .heading3
+                blocks.append(Block(kind, parse(String(heading.2))))
+                levels = []
+                continue
+            }
+            if trimmed.hasPrefix(">") {
+                var quoted: [String] = []
+                while index < lines.count {
+                    let line = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard line.hasPrefix(">") else { break }
+                    quoted.append(String(line.dropFirst().drop { $0 == " " }))
+                    index += 1
+                }
+                index -= 1
+                let isCallout = quoted.first?.wholeMatch(of: /\[!\w+\].*/) != nil
+                if isCallout { quoted.removeFirst() }
+                blocks.append(Block(isCallout ? .callout : .quote, .joined(quoted.map(parse))))
+                levels = []
+                continue
+            }
+            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/) {
+                blocks.append(Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))]))
+                levels = []
+                continue
+            }
+            if let (kind, done, rest) = listItem(trimmed) {
+                let width = line.prefix(while: \.isWhitespace).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+                while let last = levels.last, last > width { levels.removeLast() }
+                if levels.last != width { levels.append(width) }
+                var block = Block(kind, indent: min(levels.count - 1, Block.maxIndent))
+                if done { block.isDone = true }
+                block.text = continued(rest, lines, &index)
+                blocks.append(block)
+                continue
+            }
+            levels = []
+            blocks.append(Block(.paragraph, continued(trimmed, lines, &index)))
+        }
+        return blocks
+    }
+
+    /// A backslash at the end of a line carries the block on to the next.
+    private static func continued(_ first: String, _ lines: [String], _ index: inout Int) -> RichText {
+        var parts: [RichText] = []
+        var line = first
+        while line.hasSuffix("\\"), !line.hasSuffix("\\\\"), index + 1 < lines.count {
+            parts.append(parse(String(line.dropLast())))
+            index += 1
+            line = lines[index].trimmingCharacters(in: .whitespaces)
+        }
+        parts.append(parse(line))
+        return .joined(parts)
+    }
+
+    private static func listItem(_ line: String) -> (kind: BlockKind, done: Bool, text: String)? {
+        if let match = line.wholeMatch(of: /(?:[-*+]\s+)?\[([ xX]?)\](?:\s+(.*))?/) { return (.todo, match.1.lowercased() == "x", String(match.2 ?? "")) }
+        if let match = line.wholeMatch(of: /[-*+•](?:\s+(.*))?/) { return (.bullet, false, String(match.1 ?? "")) }
+        if let match = line.wholeMatch(of: /\d{1,3}[.)]\s+(.*)/) { return (.numbered, false, String(match.1)) }
+        return nil
+    }
+
+    /// Styles and links within a line.
+    public static func parse(_ text: String) -> RichText {
+        var result = RichText()
+        parse(Array(text), [], nil, into: &result)
+        return result
+    }
+
+    private static let markers: [(open: [Character], close: [Character], style: TextStyle)] = [
+        (["*", "*"], ["*", "*"], .bold), (["_", "_"], ["_", "_"], .bold), (["~", "~"], ["~", "~"], .strikethrough),
+        (["=", "="], ["=", "="], .highlight), (Array("<u>"), Array("</u>"), .underline), (["*"], ["*"], .italic), (["_"], ["_"], .italic),
+    ]
+
+    private static func parse(_ text: [Character], _ styles: Set<TextStyle>, _ link: String?, into result: inout RichText) {
+        var plain = ""
+        func flush() {
+            result.append(.init(plain, styles, link: link))
+            plain = ""
+        }
+        var index = 0
+        scan: while index < text.count {
+            let character = text[index]
+            if character == "\\", index + 1 < text.count, text[index + 1].isASCII, text[index + 1].isPunctuation || text[index + 1].isSymbol {
+                plain.append(text[index + 1])
+                index += 2
+                continue
+            }
+            if character == "`" {
+                let count = text[index...].prefix { $0 == "`" }.count
+                let fence = [Character](repeating: "`", count: count)
+                if let end = find(fence, in: text, from: index + count), end > index + count {
+                    flush()
+                    result.append(.init(String(text[(index + count)..<end]), styles.union([.code]), link: link))
+                    index = end + count
+                    continue
+                }
+            }
+            if character == "[", link == nil, let middle = find(["]", "("], in: text, from: index + 1, skipsEscapes: true),
+               let end = text[middle...].firstIndex(of: ")"), end > middle + 2 {
+                flush()
+                let target = String(text[(middle + 2)..<end]).split(separator: " ").first.map(String.init) ?? ""
+                parse(Array(text[(index + 1)..<middle]), styles, target, into: &result)
+                index = end + 1
+                continue
+            }
+            for marker in markers where text[index...].starts(with: marker.open) && !styles.contains(marker.style) {
+                let start = index + marker.open.count
+                guard start < text.count, !text[start].isWhitespace else { continue }
+                if marker.open[0] == "_", index > 0, text[index - 1].isLetterOrNumber { continue }
+                guard let end = closing(marker.close, in: text, from: start) else { continue }
+                flush()
+                parse(Array(text[start..<end]), styles.union([marker.style]), link, into: &result)
+                index = end + marker.close.count
+                continue scan
+            }
+            plain.append(character)
+            index += 1
+        }
+        flush()
+    }
+
+    private static func find(_ needle: [Character], in text: [Character], from start: Int, skipsEscapes: Bool = false) -> Int? {
+        var index = start
+        while index + needle.count <= text.count {
+            if skipsEscapes, text[index] == "\\" { index += 2; continue }
+            if text[index...].starts(with: needle) { return index }
+            index += 1
+        }
+        return nil
+    }
+
+    /// Where a style ends: right after a word, and not in the middle of a longer marker.
+    private static func closing(_ marker: [Character], in text: [Character], from start: Int) -> Int? {
+        var index = start
+        while index + marker.count <= text.count {
+            if text[index] == "\\" { index += 2; continue }
+            if text[index] == "`", let end = find(["`"], in: text, from: index + 1) { index = end + 1; continue }
+            guard text[index...].starts(with: marker) else { index += 1; continue }
+            let after = index + marker.count
+            if marker.count == 1, after < text.count, text[after] == marker[0] {
+                // A pair inside a single, such as the bold in *a **b** c*.
+                index += text[index...].prefix { $0 == marker[0] }.count
+                continue
+            }
+            if marker.count == 2, after < text.count, text[after] == marker[0] { index += 1; continue }
+            let wordGoesOn = marker[0] == "_" && after < text.count && text[after].isLetterOrNumber
+            if index > start, !text[index - 1].isWhitespace, !wordGoesOn { return index }
+            index += marker.count
+        }
+        return nil
+    }
+}
+
+private extension Character {
+    var isLetterOrNumber: Bool { isLetter || isNumber }
+}
