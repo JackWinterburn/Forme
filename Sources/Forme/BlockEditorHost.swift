@@ -17,11 +17,50 @@ final class BlockOverlay: UIView {
     }
 }
 
+/// The dots beside a block. Not a button: on a Mac those are the system's own, which keep the mouse to themselves from
+/// the moment it's pressed, so nothing could be dragged by one.
+final class BlockHandle: UIView, UIPointerInteractionDelegate {
+    var onPress: (() -> Void)?
+    /// From the moment a finger or the mouse is down, until it's up or has become a drag.
+    private(set) var isPressed = false
+
+    init(_ color: UIColor) {
+        super.init(frame: CGRect(x: 0, y: 0, width: 28, height: 32))
+        let dots = UIImageView(image: UIImage(systemName: "circle.grid.2x2.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11)))
+        dots.tintColor = color
+        dots.contentMode = .center
+        dots.frame = bounds
+        dots.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(dots)
+        addInteraction(UIPointerInteraction(delegate: self))
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = "Block options"
+        accessibilityHint = "Drag to move the block"
+        accessibilityIdentifier = "blockHandle"
+    }
+
+    required init?(coder: NSCoder) { fatalError("Made in code") }
+
+    override func accessibilityActivate() -> Bool {
+        onPress?()
+        return true
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { isPressed = true }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { isPressed = false }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isPressed = false }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        UIPointerStyle(effect: .highlight(UITargetedPreview(view: self)))
+    }
+}
+
 /// The text, with the handle for moving blocks and the slash menu over it.
 final class BlockEditorHost: UIView {
     let text: BlockTextView
     private let overlay = BlockOverlay()
-    private let handle = UIButton(type: .system)
+    let handle: BlockHandle
     private let dropLine = UIView()
     private var visible: [(info: BlockInfo, fragment: BlockFragment, location: Int)] = []
     private var hovered: UUID?
@@ -33,6 +72,7 @@ final class BlockEditorHost: UIView {
 
     init(_ text: BlockTextView) {
         self.text = text
+        handle = BlockHandle(text.theme.faint)
         super.init(frame: .zero)
         backgroundColor = text.theme.background
         text.removeFromSuperview()
@@ -44,15 +84,8 @@ final class BlockEditorHost: UIView {
         }
         overlay.onLayout = { [weak self] in self?.placeMenu() }
 
-        handle.setImage(UIImage(systemName: "circle.grid.2x2.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11)), for: .normal)
-        handle.tintColor = text.theme.faint
-        handle.accessibilityLabel = "Block options"
-        handle.accessibilityHint = "Drag to move the block"
-        handle.accessibilityIdentifier = "blockHandle"
-        handle.isPointerInteractionEnabled = true
-        handle.showsMenuAsPrimaryAction = false
         handle.isHidden = true
-        handle.bounds.size = CGSize(width: 28, height: 32)
+        handle.onPress = { [weak self] in self?.openOptions() }
         overlay.addSubview(handle)
         handle.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openOptions)))
         handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged)))
@@ -87,7 +120,8 @@ final class BlockEditorHost: UIView {
 
     /// Beside the block under the pointer, or else the one with the caret.
     private func placeHandle() {
-        guard drag == nil else { return }
+        // Pressing the mouse ends hovering, and the handle mustn't leave from under it.
+        guard drag == nil, !handle.isPressed else { return }
         let id = hovered ?? (text.isFirstResponder ? text.info(at: text.selectedRange.location).id : nil)
         handled = id
         guard let block = visible.first(where: { $0.info.id == id }) else { return handle.isHidden = true }
@@ -151,7 +185,7 @@ final class BlockEditorHost: UIView {
 
     // MARK: Dragging
 
-    @objc private func dragged(_ pan: UIPanGestureRecognizer) {
+    @objc func dragged(_ pan: UIPanGestureRecognizer) {
         switch pan.state {
         case .began:
             guard let range = handledRange else { return }

@@ -252,6 +252,61 @@ struct CommandTests {
         #expect(typist.page == ["- a", "  - |b"])
     }
 
+    /// The number is drawn from the first character, so typing one mustn't lose it.
+    @Test func typingKeepsAnItemsNumber() {
+        let typist = Typist()
+        func numbers() -> [Int?] {
+            var result: [Int?] = []
+            BlockText.eachBlock(in: typist.view.textStorage) { _, range in result.append(typist.view.textStorage.attribute(.number, at: range.location, effectiveRange: nil) as? Int) }
+            return result
+        }
+        typist.type("1. a\n")
+        #expect(numbers() == [1, 2])
+        typist.type("b")
+        #expect(numbers() == [1, 2])
+        typist.type("c\nd")
+        #expect(numbers() == [1, 2, 3])
+        typist.caret(1, 0)
+        typist.type("x")
+        #expect(numbers() == [1, 2, 3])
+        typist.delete()
+        typist.view.undoManager?.undo()
+        #expect(numbers() == [1, 2, 3])
+        // The system can delete the end of an item by itself, as when deleting back a word.
+        typist.view.textStorage.replaceCharacters(in: NSRange(location: 1, length: 1), with: "")
+        typist.view.textViewDidChange(typist.view)
+        #expect(numbers() == [1, 2])
+        typist.check()
+    }
+
+    @Test func draggingTheHandleMovesABlock() throws {
+        final class Drag: UIPanGestureRecognizer {
+            var now = UIGestureRecognizer.State.possible, y: CGFloat = 0
+            override var state: UIGestureRecognizer.State { get { now } set { now = newValue } }
+            override func location(in view: UIView?) -> CGPoint { CGPoint(x: 40, y: y) }
+        }
+        let typist = Typist([Block(.numbered, "one"), Block(.numbered, "two"), Block(.numbered, "three")])
+        let host = try #require(typist.view.host)
+        _ = typist.view.becomeFirstResponder()
+        typist.caret(0, 0)
+        host.layoutIfNeeded()
+        typist.view.layoutIfNeeded()
+        // A Mac's buttons keep the mouse to themselves.
+        #expect(!((host.handle as UIView) is UIControl))
+        #expect(!host.handle.isHidden)
+        #expect(host.hitTest(host.handle.center, with: nil) === host.handle)
+        let drag = Drag()
+        func go(_ state: UIGestureRecognizer.State, _ y: CGFloat) {
+            (drag.now, drag.y) = (state, y)
+            host.dragged(drag)
+        }
+        go(.began, host.handle.center.y)
+        go(.changed, 600)
+        go(.ended, 600)
+        #expect(typist.view.blocks.map(\.text.plain) == ["two", "three", "one"])
+        typist.check()
+    }
+
     @Test func numbersFollowTheList() {
         let typist = Typist([Block(.numbered, "a"), Block(.numbered, "a1", indent: 1), Block(.numbered, "b"), Block(.paragraph, "x"), Block(.numbered, "c")])
         func numbers() -> [Int?] {

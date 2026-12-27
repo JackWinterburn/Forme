@@ -515,7 +515,7 @@ extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
             if fixed != info { fixes.append((range, fixed)) }
         }
         let endsInNewline = string.length > 0 && string.character(at: string.length - 1) == 10
-        guard !fixes.isEmpty || !endsInNewline else { return }
+        guard !fixes.isEmpty || !endsInNewline || !BlockText.misnumbered(textStorage).isEmpty else { return }
         history.group(joiningTyping: true) {
             rewrite {
                 if !endsInNewline { textStorage.append(NSAttributedString(string: "\n", attributes: [.block: BlockInfo(Block())])) }
