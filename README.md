@@ -8,10 +8,11 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, three sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, dividers and images
+- **Blocks:** text, three sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
+- **Folding:** a heading can hide everything beneath it
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time
 - **Export:** PDF, Markdown and HTML
@@ -43,6 +44,10 @@ struct Page: View {
 
 **Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name.
 
+**Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
+
+**Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
+
 **Menu bar.** Call `BlockMenu.install(in: builder)` from your app delegate's `buildMenu(with:)`. Without it the shortcuts still work.
 
 **Export.** `BlockRenderer(document, width: 475) { … }.pdf(title:)` makes a PDF. `Markdown.write` and `HTML.write` take `document.blocks`.
@@ -66,7 +71,9 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D | Duplicate |
 | ⌘↩ | Mark a to-do as done |
+| ⌥⌘T | Fold or unfold the section |
 | ⇧↩ | New line in the same block |
+| Tab, ↩ in a table | Next cell, next row. Both add a row at the end. |
 | Esc | Select the block |
 
 ## Work on it
@@ -83,7 +90,7 @@ The first runs the model's tests on the Mac in about a second. The second also r
 
 | Folder | Holds |
 | --- | --- |
-| `Sources/FormeModel` | Blocks, rich text, merging, Markdown and HTML. No UIKit. |
+| `Sources/FormeModel` | Blocks, rich text, tables, merging, Markdown and HTML. No UIKit. |
 | `Sources/Forme` | The editor, menus, format bar and PDF |
 
 [Design](docs/design.md) explains how it works and why.

@@ -22,6 +22,10 @@ final class History: UndoManager, @unchecked Sendable {
         /// Whether typing can still add to it.
         var isOpen = true
         var lastChange = Date.now
+        /// What it can be joined to, for changes that come one after another but aren't typing in the text.
+        var key: String?
+        /// For something that isn't in the text at all.
+        var action: (undo: () -> Void, redo: () -> Void)?
 
         init(_ selection: NSRange) { (before, after) = (selection, selection) }
     }
@@ -95,6 +99,7 @@ final class History: UndoManager, @unchecked Sendable {
 
     /// Makes one step of everything done inside.
     func group(_ name: String? = nil, joiningTyping: Bool = false, _ body: () -> Void) {
+        if isPaused { return body() }
         if depth == 0, !(joiningTyping && undos.last?.isOpen == true) { undos.append(Step(selection)) }
         depth += 1
         body()
@@ -103,6 +108,28 @@ final class History: UndoManager, @unchecked Sendable {
         if step.changes.isEmpty { undos.removeLast(); return }
         if let name { step.name = name }
         if !joiningTyping { step.isOpen = false }
+    }
+
+    /// As `group`, but adds to the last step if that was the same kind of change a moment ago.
+    func group(_ name: String?, key: String?, _ body: () -> Void) {
+        guard depth == 0, let key, let last = undos.last, last.key == key, last.lastChange.timeIntervalSinceNow > -2, last.changes.count < 24 else {
+            let count = undos.count
+            group(name, body)
+            if undos.count > count { undos.last?.key = key }
+            return
+        }
+        depth += 1
+        body()
+        depth -= 1
+    }
+
+    /// A step for something kept outside the text.
+    func record(_ name: String, undo: @escaping () -> Void, redo: @escaping () -> Void) {
+        undos.last?.isOpen = false
+        let step = Step(selection)
+        (step.name, step.isOpen, step.action) = (name, false, (undo, redo))
+        undos.append(step)
+        redos = []
     }
 
     /// Changes that aren't to be undone.
@@ -131,13 +158,15 @@ final class History: UndoManager, @unchecked Sendable {
         guard depth == 0, let step = undos.popLast() else { return }
         step.isOpen = false
         redos.append(step)
+        defer { undos.last?.isOpen = false }
+        if let action = step.action { return action.undo() }
         pause { restore?(step.changes.reversed().map { (NSRange(location: $0.location, length: $0.new.length), $0.old) }, step.before) }
-        undos.last?.isOpen = false
     }
 
     override func redo() {
         guard depth == 0, let step = redos.popLast() else { return }
         undos.append(step)
+        if let action = step.action { return action.redo() }
         pause { restore?(step.changes.map { (NSRange(location: $0.location, length: $0.old.length), $0.new) }, step.after) }
     }
 

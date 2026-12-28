@@ -7,7 +7,7 @@ import UIKit
 ///
 /// Typing within a block is left to the system. Anything that adds, removes or changes blocks goes through `edit`, which
 /// rewrites whole paragraphs as one undo step.
-final class BlockTextView: UITextView {
+final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// A place in the document that still means something after blocks have moved.
     struct Place: Equatable {
         var block: UUID
@@ -48,6 +48,15 @@ final class BlockTextView: UITextView {
     /// Where a slash is about to be typed that should open it.
     var slashTyped: Int?
     weak var host: BlockEditorHost?
+    /// What has the caret instead of the text, such as a cell of a table.
+    weak var field: (any BlockField)? { didSet { if let field { lastField = field } } }
+    /// What last had it, for coming back to from a sheet or a menu.
+    private(set) weak var lastField: (any BlockField)?
+    var folded: Set<UUID> = [] { didSet { if folded != oldValue, !isOpening { updateHidden() } } }
+    /// The blocks in folded sections.
+    var foldedAway: Set<UUID> = []
+    var isOpening = false
+    private var folds: [UUID: UIButton] = [:]
 
     init(_ editor: BlockEditor) {
         self.editor = editor
@@ -57,6 +66,7 @@ final class BlockTextView: UITextView {
         history.restore = { [weak self] changes, selection in self?.restore(changes, selection) }
         textStorage.delegate = self
         textLayoutManager?.delegate = self
+        (textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = self
         backgroundColor = theme.background
         tintColor = theme.accent
         font = theme.font(.paragraph)
@@ -73,6 +83,7 @@ final class BlockTextView: UITextView {
         textDragInteraction?.isEnabled = false
         if let drop = textDropInteraction { removeInteraction(drop) }
         addInteraction(UIDropInteraction(delegate: self))
+        addInteraction(UIScribbleInteraction(delegate: self))
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.delegate = self
         addGestureRecognizer(tap)
@@ -146,6 +157,7 @@ final class BlockTextView: UITextView {
         isLoading = false
         history.removeAllActions()
         selectedRange = NSRange(location: 0, length: 0)
+        updateHidden()
         refresh()
     }
 
@@ -172,6 +184,8 @@ final class BlockTextView: UITextView {
         select(selection)
         // Steps from before refer to positions that have moved. When only sizes changed, they haven't.
         if !keepsHistory { history.removeAllActions() }
+        updateHidden()
+        showCaret()
         refresh()
     }
 
@@ -203,6 +217,25 @@ final class BlockTextView: UITextView {
         scrollRangeToVisible(selectedRange)
     }
 
+    /// Changes one block for its view, leaving the caret and the page where they are.
+    func change(_ id: UUID, name: String?, joining: String?, _ change: (inout Block) -> Void) {
+        guard let range = range(of: id) else { return }
+        let before = BlockText.blocks(in: textStorage.attributedSubstring(from: range))[0]
+        var block = before
+        change(&block)
+        block.id = id
+        guard !block.hasSameContent(as: before) else { return }
+        let selection = selection
+        history.group(name, key: joining.map { "\(id) \($0)" }) {
+            rewrite {
+                textStorage.replaceCharacters(in: range, with: format.attributed([block]))
+                BlockText.renumber(textStorage)
+            }
+            select(selection)
+        }
+        changed()
+    }
+
     /// Changes the storage directly, telling the keyboard so its suggestions keep up.
     private func rewrite(_ body: () -> Void) {
         inputDelegate?.textWillChange(self)
@@ -226,11 +259,13 @@ final class BlockTextView: UITextView {
         }
         selectedRange = editable(selection)
         changed()
-        scrollRangeToVisible(selectedRange)
+        if field == nil { scrollRangeToVisible(selectedRange) }
     }
 
     private func changed() {
         history.settle(selectedRange)
+        updateHidden(afterEditing: true)
+        showCaret()
         refresh()
         editor?.changed()
     }
@@ -312,6 +347,10 @@ final class BlockTextView: UITextView {
         state.canRedo = history.canRedo
         state.canIndent = indents.contains { $0 < Block.maxIndent }
         state.canOutdent = indents.contains { $0 > 0 }
+        if let field {
+            (state.styles, state.isLink, state.isInTable, state.isEditing) = (field.styles, field.isLink, field is TableCell, true)
+            (state.canIndent, state.canOutdent) = (false, false)
+        }
         if let editor, state != editor.state { editor.state = state }
     }
 
@@ -368,9 +407,11 @@ final class BlockTextView: UITextView {
     /// Puts embeds, tick boxes and the hint over the places kept for them.
     private func layoutExtras() {
         guard let editor else { return }
-        var embeds: Set<UUID> = [], boxes: Set<UUID> = []
+        var embeds: Set<UUID> = [], boxes: Set<UUID> = [], headings: Set<UUID> = []
         let visible = visibleBlocks()
-        for (info, fragment, _) in visible {
+        // The text isn't always laid out yet the first time round, and nothing says when it is.
+        if visible.isEmpty, bounds.height > 0, window != nil { DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() } }
+        for (info, fragment, location) in visible {
             if !info.kind.isText {
                 embeds.insert(info.id)
                 let embed = format.embed(info.kind), block = info.block(RichText())
@@ -395,6 +436,15 @@ final class BlockTextView: UITextView {
                 button.frame = marker.offsetBy(dx: origin.x + textContainerInset.left, dy: origin.y + textContainerInset.top).insetBy(dx: -4, dy: -4)
                 button.isSelected = info.props["done"]?.bool == true
                 button.accessibilityLabel = button.isSelected ? "Done" : "Not done"
+            } else if info.kind.isHeading, hasSection(info, at: location), let line = fragment.writtenLines.last?.typographicBounds {
+                headings.insert(info.id)
+                let button = folds[info.id] ?? makeFold(info.id), isFolded = folded.contains(info.id)
+                let origin = fragment.layoutFragmentFrame.origin
+                button.bounds.size = CGSize(width: 32, height: 32)
+                button.center = CGPoint(x: min(origin.x + textContainerInset.left + line.maxX + 18, bounds.width - 16), y: origin.y + textContainerInset.top + line.midY)
+                button.setImage(UIImage(systemName: isFolded ? "chevron.right" : "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)), for: .normal)
+                button.tintColor = isFolded ? theme.accent : theme.faint
+                button.accessibilityLabel = isFolded ? "Unfold section" : "Fold section"
             }
         }
         for (id, entry) in embedViews where !embeds.contains(id) {
@@ -409,6 +459,10 @@ final class BlockTextView: UITextView {
             button.removeFromSuperview()
             checkboxes[id] = nil
         }
+        for (id, button) in folds where !headings.contains(id) {
+            button.removeFromSuperview()
+            folds[id] = nil
+        }
         layoutHint()
         host?.layoutOverlay(visible)
     }
@@ -422,6 +476,50 @@ final class BlockTextView: UITextView {
         checkboxes[id] = button
         return button
     }
+
+    private func makeFold(_ id: UUID) -> UIButton {
+        let button = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleFold(id) })
+        button.isPointerInteractionEnabled = true
+        addSubview(button)
+        folds[id] = button
+        return button
+    }
+
+    /// Handwriting becomes typed words, except where an embed wants the Pencil for itself.
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { embed(at: location) == nil }
+
+    /// The embed under a point, if it deals with touches itself.
+    func embed(at point: CGPoint) -> UIView? {
+        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) }?.view
+    }
+
+    /// Puts the caret in an embed, such as a table.
+    @discardableResult
+    func focus(embed id: UUID) -> Bool {
+        layoutIfNeeded()
+        guard let (view, block) = embedViews[id] else { return false }
+        return format.embed(block.kind).focus(view)
+    }
+
+    /// From an embed back to the words above or below it.
+    func leave(_ id: UUID, up: Bool) {
+        guard let range = range(of: id) else { return }
+        _ = becomeFirstResponder()
+        if up, range.location > 0 {
+            selectedRange = NSRange(location: range.location - 1, length: 0)
+        } else if !up, NSMaxRange(range) < string.length {
+            selectedRange = NSRange(location: NSMaxRange(range), length: 0)
+        } else {
+            edit(range) { blocks in
+                let new = Block()
+                blocks.insert(new, at: up ? 0 : 1)
+                return Selection(new.id, 0)
+            }
+        }
+        scrollRangeToVisible(selectedRange)
+    }
+
+    func delete(_ id: UUID) { if let range = range(of: id) { delete(blocks: range) } }
 
     private func layoutHint() {
         let range = paragraph(at: selectedRange.location), info = info(at: selectedRange.location)
@@ -448,6 +546,7 @@ final class BlockTextView: UITextView {
 
     override func becomeFirstResponder() -> Bool {
         defer { refresh() }
+        lastField = nil
         return super.becomeFirstResponder()
     }
 
@@ -539,6 +638,7 @@ extension BlockTextView: UITextViewDelegate {
         guard !isLoading else { return }
         let allowed = editable(selectedRange)
         if allowed != selectedRange, markedTextRange == nil { selectedRange = allowed }
+        if selectedRange.length == 0 { showCaret() }
         history.moved(selectedRange)
         refresh()
         followSlash()

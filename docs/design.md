@@ -42,7 +42,7 @@ A kind this version doesn't know is kept as it is and shown as a placeholder, so
 
 ## Your own blocks
 
-A block that isn't words is an *embed*. The text holds one character for it, as tall as the embed asks, and the editor keeps a view over that place. Dividers and images are made this way. Tables, drawings, boards and calendars can be too.
+A block that isn't words is an *embed*. The text holds one character for it, as tall as the embed asks, and the editor keeps a view over that place. Dividers, images and tables are made this way. Drawings, boards and calendars can be too.
 
 ```swift
 struct BoardEmbed: BlockEmbed {
@@ -59,10 +59,21 @@ BlockEditor(document, device: id, embeds: [BlockKind("board"): BoardEmbed()])
 
 Keep small details in `block.props`. Anything large, or shared between documents, belongs in its own file, with only its id in `props`: a board whose cards all lived in one block would be merged as one block.
 
-Not there yet, and needed before a board or calendar is practical:
+From its view, change the block with `editor.change(id, name: "Move Card") { $0.props[…] = … }`, which can be undone. If what changed is in a file of your own, use `editor.recordUndo` to put it in the same undo history. Return true from `focus` if the view can take the keyboard, and the arrow keys will lead into it.
 
-- A public way for an embed's view to change its own block
-- A way to add your own kinds to the `/` menu
+To offer it in the `/` and **+** menus, add a `BlockInsert` to `editor.inserts`. With `typed`, writing something such as `[[` chooses it too.
+
+## Tables
+
+A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document.
+
+Moving to another cell waits until the keyboard has finished with Tab or Return. Moving at once makes it carry on with what it knew about the old cell, such as a capital that was due.
+
+## Folding
+
+Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.
+
+Only folding hides things. If an edit puts blocks that were in sight under a folded heading, the heading unfolds. Moving a folded heading takes its section along, and moves past whole sections.
 
 ## Limits
 

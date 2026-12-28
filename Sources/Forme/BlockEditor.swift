@@ -22,6 +22,8 @@ public final class BlockEditor {
         public var canIndent = false
         public var canOutdent = false
         public var isLink = false
+        /// The caret is in one of a table's cells.
+        public var isInTable = false
     }
 
     public internal(set) var state = State()
@@ -37,6 +39,12 @@ public final class BlockEditor {
     /// Finds the file for an image's source.
     @ObservationIgnored public var image: (String) -> URL? = { URL(string: $0) }
     @ObservationIgnored public var onOpenLink: (URL) -> Void = { UIApplication.shared.open($0) }
+    /// The kinds of address that can be a link. Add your app's own to let its links be typed and pasted.
+    @ObservationIgnored public var linkSchemes: Set<String> = ["http", "https", "mailto", "tel"]
+    /// Your app's own entries in the slash menu.
+    @ObservationIgnored public var inserts: [BlockInsert] = []
+    /// Called when a section is folded or unfolded here.
+    @ObservationIgnored public var onFold: (() -> Void)?
 
     @ObservationIgnored public let theme: BlockTheme
     @ObservationIgnored let format: BlockText
@@ -52,7 +60,7 @@ public final class BlockEditor {
         self.device = device
         self.theme = theme
         saved = document
-        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed()].merging(embeds) { $1 })
+        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed(), .table: TableEmbed()].merging(embeds) { $1 })
         view = BlockTextView(self)
         view.load(document.blocks)
     }
@@ -80,7 +88,57 @@ public final class BlockEditor {
         isStale = false
     }
 
-    public func run(_ command: BlockCommand) { view.run(command) }
+    public func run(_ command: BlockCommand) { if view.field?.run(command) != true { view.run(command) } }
+
+    /// Puts blocks in at the caret.
+    public func insert(_ blocks: [Block]) { view.insert(blocks) }
+
+    /// Puts linked words in at the caret, or makes a link of the words selected.
+    public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { view.insertLink(address, title: title) } }
+
+    public func block(_ id: UUID) -> Block? { view.blocks.first { $0.id == id } }
+
+    /// Changes one block. This is how an embed's view changes its own.
+    /// - Parameters:
+    ///   - joining: Changes in quick succession with the same one of these are undone together, as typing is.
+    ///   - undoable: False for changes nobody asked for, such as a drawing growing to fit.
+    public func change(_ id: UUID, name: String? = nil, joining: String? = nil, undoable: Bool = true, _ change: (inout Block) -> Void) {
+        if undoable { view.change(id, name: name, joining: joining, change) } else { view.history.pause { view.change(id, name: nil, joining: nil, change) } }
+    }
+
+    /// The document's history. Return it from the `undoManager` of an embed's view, so the system's undo works there too.
+    public var undoManager: UndoManager { view.history }
+
+    /// Adds a step to the undo history for something kept outside the document, such as ink in a file of its own.
+    public func recordUndo(_ name: String, undo: @escaping () -> Void, redo: @escaping () -> Void) {
+        // The Edit menu goes straight to the history, so the state is brought up to date from there.
+        view.history.record(name, undo: { [weak self] in undo(); self?.view.updateState() }, redo: { [weak self] in redo(); self?.view.updateState() })
+        view.updateState()
+    }
+
+    // MARK: Sections
+
+    public struct Heading: Identifiable, Hashable, Sendable {
+        public var id: UUID
+        /// 1 for the biggest.
+        public var level: Int
+        public var title: String
+    }
+
+    /// The headings, in order.
+    public var headings: [Heading] {
+        view.blocks.compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
+    }
+
+    /// The headings whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
+    /// or undone. Keep it yourself if it should be there next time.
+    public var folded: Set<UUID> {
+        get { view.folded }
+        set { view.folded = newValue }
+    }
+
+    /// Scrolls to a block, unfolding whatever hides it.
+    public func reveal(_ id: UUID) { view.reveal(id) }
 
     /// Puts an image after the block with the caret, or in its place if it's empty.
     public func insertImage(_ source: String, size: CGSize) {
@@ -90,8 +148,12 @@ public final class BlockEditor {
     /// Reads Markdown in at the caret.
     public func insert(markdown: String) { view.insert(markdown: markdown) }
 
-    public func focus() { _ = view.becomeFirstResponder() }
-    public func endEditing() { _ = view.resignFirstResponder() }
+    /// Puts the caret back where it was, in the text or in a table.
+    public func focus() { _ = (view.lastField ?? view).becomeFirstResponder() }
+    public func endEditing() {
+        view.endEditing(true)
+        _ = view.resignFirstResponder()
+    }
 
     func changed() {
         isStale = true

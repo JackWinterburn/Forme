@@ -21,7 +21,7 @@ public struct BlockRenderer {
         theme.followsTextSize = false
         self.theme = theme
         self.image = image
-        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed()].merging(embeds) { $1 })
+        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed(), .table: TableEmbed()].merging(embeds) { $1 })
         supplier = FragmentSupplier(theme: theme)
         let container = NSTextContainer(size: CGSize(width: width, height: 0))
         container.lineFragmentPadding = 0
@@ -124,6 +124,11 @@ public struct BlockRenderer {
             let extent = extent(fragment)
             if !afterHeading { cuts.append(extent.lowerBound) }
             afterHeading = fragment.info?.kind.isHeading == true
+            if let info = fragment.info, !info.kind.isText {
+                let width = (manager.textContainer?.size.width ?? 0) - BlockTheme.inset(info.kind, indent: info.indent)
+                cuts += format.embed(info.kind).cuts(info.block(RichText()), width: width, theme: theme).map { extent.lowerBound + $0 }
+                continue
+            }
             let lines = fragment.writtenLines
             guard lines.count > 3 else { continue }
             for line in lines[2..<(lines.count - 1)] { cuts.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY) }

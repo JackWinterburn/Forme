@@ -20,7 +20,7 @@ public struct BlockDocument: Hashable, Codable, Sendable {
     }
 
     /// Everything written in it, one block to a line, for searching.
-    public var plainText: String { blocks.map(\.text.plain).filter { !$0.isEmpty }.joined(separator: "\n") }
+    public var plainText: String { blocks.flatMap(\.texts).map(\.plain).filter { !$0.isEmpty }.joined(separator: "\n") }
 
     // MARK: Changing
 
@@ -141,6 +141,8 @@ public struct BlockDocument: Hashable, Codable, Sendable {
             (kept, other) = a.tieBreaker >= b.tieBreaker ? (a, b) : (b, a)
         }
         kept.version = version
+        // Two views of the same file, one perhaps taller than the other. What's in the file is the app's to merge.
+        if !kept.kind.isText, kept.kind == other.kind, let source = kept.source, source == other.source, aText == bText { return [kept] }
         // Only losing words is worth showing twice. A box ticked on one device and not the other isn't.
         guard !kept.text.plain.contains(other.text.plain) || (!kept.kind.isText && kept.props != other.props) else { return [kept] }
         other.id = copyID(of: other)

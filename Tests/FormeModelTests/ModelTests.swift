@@ -219,8 +219,9 @@ struct HTMLTests {
           b</code></pre><hr><script>alert(1)</script><p><a href="javascript:alert(1)">bad</a></p>
         <table><tr><th>a</th><td>b</td></tr></table></body></html>
         """)
-        #expect(blocks.map(\.kind) == [.heading1, .paragraph, .bullet, .bullet, .bullet, .numbered, .quote, .code, .divider, .paragraph, .paragraph])
-        #expect(text(blocks) == ["A & B", "Some bold, italic and a link.\nNext", "one", "deeper", "two", "first", "said\nagain", "a\n  b", "", "bad", "a | b"])
+        #expect(blocks.map(\.kind) == [.heading1, .paragraph, .bullet, .bullet, .bullet, .numbered, .quote, .code, .divider, .paragraph, .table])
+        #expect(text(blocks) == ["A & B", "Some bold, italic and a link.\nNext", "one", "deeper", "two", "first", "said\nagain", "a\n  b", "", "bad", ""])
+        #expect(blocks[10].table == BlockTable([["a", "b"]], hasHeader: true))
         #expect(blocks[3].indent == 1 && blocks[4].indent == 0)
         #expect(blocks[1].text.runs[1] == .init("bold", [.bold]) && blocks[1].text.runs[5].link == "https://a.com")
         #expect(blocks[9].text.runs[0].link == nil)

@@ -3,10 +3,11 @@ import FormeModel
 import ImageIO
 import UIKit
 
-/// A block that isn't words: an image, a line, and one day a table, a drawing, a board or a calendar.
+/// A block that isn't words: an image, a line, a table, or whatever your app adds, such as a drawing or a board.
 ///
 /// The text keeps one character's place for it, as tall as `height` says, and the editor keeps a view over that place.
-/// Register your own by kind in `BlockEditor.init`.
+/// Register your own by kind in `BlockEditor.init`, and offer them in the slash menu with `BlockEditor.inserts`. A view
+/// changes its own block with `BlockEditor.change`.
 @MainActor
 public protocol BlockEmbed {
     func height(_ block: Block, width: CGFloat, theme: BlockTheme) -> CGFloat
@@ -18,11 +19,17 @@ public protocol BlockEmbed {
     func draw(_ block: Block, in rect: CGRect, theme: BlockTheme, image: (String) -> URL?)
     /// Whether touches go to the view. If not, they place the caret as they would in text.
     var isInteractive: Bool { get }
+    /// Puts the caret, or whatever it has in place of one, in the view. False if there's nothing to put it in.
+    func focus(_ view: UIView) -> Bool
+    /// Where a PDF can break a block too tall for its page, measured down from its top.
+    func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat]
 }
 
 extension BlockEmbed {
     public func update(_ view: UIView, _ block: Block, editor: BlockEditor) {}
     public var isInteractive: Bool { false }
+    public func focus(_ view: UIView) -> Bool { false }
+    public func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat] { [] }
 }
 
 /// Holds an embed's place in the text.

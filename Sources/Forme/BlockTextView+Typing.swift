@@ -28,9 +28,26 @@ extension BlockTextView {
         if range.length == 0 {
             if text == " ", startMarkdown(range.location, paragraph, info) { return false }
             if text == "-" || text == "`", finishLine(text, range.location, paragraph) { return false }
+            if insertTyped(text, range.location, paragraph) { return false }
             if text.count == 1, closeMarkdown(text, range.location, paragraph) { return false }
             if text == "/", range.location == paragraph.location || isSpace(range.location - 1) { slashTyped = range.location }
         }
+        return true
+    }
+
+    /// The last character of something that stands for one of the app's own inserts.
+    private func insertTyped(_ text: String, _ caret: Int, _ paragraph: NSRange) -> Bool {
+        let before = string.substring(with: NSRange(location: paragraph.location, length: caret - paragraph.location))
+        guard let editor, let insert = editor.inserts.first(where: { insert in insert.typed.map { $0.hasSuffix(text) && (before + text).hasSuffix($0) } ?? false }),
+              let typed = insert.typed.map({ ($0 as NSString).length - (text as NSString).length }) else { return false }
+        let offset = caret - paragraph.location
+        if typed > 0 {
+            edit(paragraph) { blocks in
+                blocks[0].text = blocks[0].text.replacing((offset - typed)..<offset, with: RichText())
+                return Selection(blocks[0].id, offset - typed)
+            }
+        }
+        insert.action(editor)
         return true
     }
 

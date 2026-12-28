@@ -17,12 +17,18 @@ public enum BlockCommand: Hashable, Sendable {
     case addImage
     case selectBlock
     case addBlock
+    /// Hides or shows what's under a heading.
+    case fold
+    /// Changes the table with the caret in it.
+    case table(TableCommand)
+    /// One of the app's own.
+    case insert(BlockInsert)
     case undo, redo
 
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.addImage, .turnInto(.divider)]
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)]
 
     public var title: String {
         switch self {
@@ -44,6 +50,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.callout): "Callout"
         case .turnInto(.code): "Code"
         case .turnInto(.divider): "Divider"
+        case .turnInto(.table): "Table"
         case .turnInto(let kind): kind.rawValue.capitalized
         case .indent: "Indent"
         case .outdent: "Outdent"
@@ -56,6 +63,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .addImage: "Image"
         case .selectBlock: "Select block"
         case .addBlock: "Add a block"
+        case .fold: "Fold section"
+        case .table(let command): command.title
+        case .insert(let insert): insert.title
         case .undo: "Undo"
         case .redo: "Redo"
         }
@@ -93,6 +103,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.callout): "lightbulb"
         case .turnInto(.code): "curlybraces"
         case .turnInto(.divider): "minus"
+        case .turnInto(.table): "tablecells"
         case .turnInto: "square.dashed"
         case .indent: "increase.indent"
         case .outdent: "decrease.indent"
@@ -105,6 +116,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .addImage: "photo"
         case .selectBlock: "selection.pin.in.out"
         case .addBlock: "plus"
+        case .fold: "chevron.down"
+        case .table(let command): command.symbol
+        case .insert(let insert): insert.symbol
         case .undo: "arrow.uturn.backward"
         case .redo: "arrow.uturn.forward"
         }
@@ -122,7 +136,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.numbered): ["ol", "ordered"]
         case .turnInto(.callout): ["note", "info", "box"]
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
+        case .turnInto(.table): ["grid", "columns", "rows"]
         case .addImage: ["photo", "picture"]
+        case .insert(let insert): insert.aliases
         default: []
         }
     }
@@ -139,6 +155,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.quote): ">"
         case .turnInto(.code): "```"
         case .turnInto(.divider): "---"
+        case .insert(let insert): insert.typed
         default: nil
         }
     }
@@ -156,7 +173,7 @@ public enum BlockCommand: Hashable, Sendable {
         (.turnInto(.code), "8", [.command, .alternate]), (.turnInto(.callout), "9", [.command, .alternate]),
         (.indent, "]", .command), (.outdent, "[", .command),
         (.moveUp, UIKeyCommand.inputUpArrow, [.alternate, .command]), (.moveDown, UIKeyCommand.inputDownArrow, [.alternate, .command]),
-        (.duplicate, "d", .command), (.toggleDone, "\r", .command),
+        (.duplicate, "d", .command), (.toggleDone, "\r", .command), (.fold, "t", [.command, .alternate]),
     ]
 
     var keyCommand: UIKeyCommand? {
@@ -166,6 +183,56 @@ public enum BlockCommand: Hashable, Sendable {
                                    input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
         command.wantsPriorityOverSystemBehavior = true
         return command
+    }
+}
+
+/// Something of your app's own in the slash menu.
+public struct BlockInsert: Hashable, Sendable {
+    public var title: String
+    /// A system symbol.
+    public var symbol: String
+    /// Other words people might type to find it.
+    public var aliases: [String]
+    /// Typing this does the same without the menu.
+    public var typed: String?
+    public var action: @MainActor @Sendable (BlockEditor) -> Void
+
+    public init(_ title: String, symbol: String, aliases: [String] = [], typed: String? = nil, action: @escaping @MainActor @Sendable (BlockEditor) -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.aliases = aliases
+        self.typed = typed
+        self.action = action
+    }
+
+    public static func == (a: BlockInsert, b: BlockInsert) -> Bool { a.title == b.title }
+    public func hash(into hasher: inout Hasher) { hasher.combine(title) }
+}
+
+public enum TableCommand: Hashable, Sendable, CaseIterable {
+    case addRowAbove, addRowBelow, addColumnBefore, addColumnAfter, header, deleteRow, deleteColumn
+
+    var title: String {
+        switch self {
+        case .addRowAbove: "Add row above"
+        case .addRowBelow: "Add row below"
+        case .addColumnBefore: "Add column before"
+        case .addColumnAfter: "Add column after"
+        case .header: "Header row"
+        case .deleteRow: "Delete row"
+        case .deleteColumn: "Delete column"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .addRowAbove: "arrow.up"
+        case .addRowBelow: "arrow.down"
+        case .addColumnBefore: "arrow.left"
+        case .addColumnAfter: "arrow.right"
+        case .header: "tablecells"
+        case .deleteRow, .deleteColumn: "trash"
+        }
     }
 }
 
@@ -188,7 +255,7 @@ public enum BlockMenu {
         return UIMenu(title: "Format", identifier: .format, children: [
             group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .link]),
             group(BlockCommand.kinds.map { .turnInto($0) }),
-            group([.toggleDone, .indent, .outdent, .moveUp, .moveDown, .duplicate]),
+            group([.toggleDone, .indent, .outdent, .moveUp, .moveDown, .duplicate, .fold]),
         ])
     }
 }

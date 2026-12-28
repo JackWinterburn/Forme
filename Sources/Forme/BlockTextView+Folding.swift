@@ -1,0 +1,130 @@
+#if canImport(UIKit)
+import FormeModel
+import UIKit
+
+/// Folding a heading puts everything under it out of sight, down to the next heading as big. The text itself doesn't
+/// change: the layout is told to pass over those paragraphs.
+extension BlockTextView: NSTextContentStorageDelegate {
+    func textContentManager(_ manager: NSTextContentManager, shouldEnumerate element: NSTextElement, options: NSTextContentManager.EnumerationOptions) -> Bool {
+        guard !foldedAway.isEmpty, let text = (element as? NSTextParagraph)?.attributedString, text.length > 0,
+              let info = text.attribute(.block, at: text.length - 1, effectiveRange: nil) as? BlockInfo else { return true }
+        return !foldedAway.contains(info.id)
+    }
+
+    /// What's under the folded headings, by the heading it's under.
+    private func sections() -> [UUID: Set<UUID>] {
+        var result: [UUID: Set<UUID>] = [:], over: (id: UUID, level: Int)?
+        BlockText.eachBlock(in: textStorage) { info, _ in
+            let own = info.kind.headingLevel
+            if let own, let above = over, own <= above.level { over = nil }
+            if let over { result[over.id, default: []].insert(info.id) } else if let own, folded.contains(info.id) { over = (info.id, own) }
+        }
+        return result
+    }
+
+    /// Works out afresh what's out of sight. Only folding hides things: if an edit put blocks that were in sight under a
+    /// folded heading, the heading unfolds instead.
+    func updateHidden(afterEditing: Bool = false) {
+        guard !folded.isEmpty || !foldedAway.isEmpty else { return }
+        var sections = sections()
+        if afterEditing {
+            var opened: Set<UUID> = []
+            while let id = sections.first(where: { !$0.value.isSubset(of: foldedAway) })?.key {
+                isOpening = true
+                folded.remove(id)
+                isOpening = false
+                opened.insert(id)
+                sections = self.sections()
+            }
+            if !opened.isEmpty { editor?.onFold?() }
+        }
+        let now = sections.values.reduce(into: Set<UUID>()) { $0.formUnion($1) }
+        guard now != foldedAway else { return }
+        foldedAway = now
+        guard let manager = textLayoutManager else { return }
+        manager.invalidateLayout(for: manager.documentRange)
+        manager.textViewportLayoutController.layoutViewport()
+        setNeedsLayout()
+    }
+
+    /// The headings a block comes under, and itself if it's one.
+    private func headings(over id: UUID) -> [UUID] {
+        var stack: [(id: UUID, level: Int)] = [], result: [UUID]?
+        BlockText.eachBlock(in: textStorage) { info, _ in
+            guard result == nil else { return }
+            if let level = info.kind.headingLevel {
+                while let last = stack.last, last.level >= level { stack.removeLast() }
+                stack.append((info.id, level))
+            }
+            if info.id == id { result = stack.map(\.id) }
+        }
+        return result ?? []
+    }
+
+    /// The caret can end up in a folded section by undoing, searching or pressing Return at the end of its heading.
+    func showCaret() {
+        guard !foldedAway.isEmpty else { return }
+        let id = info(at: selectedRange.location).id
+        if foldedAway.contains(id) { unfold(over: id) }
+    }
+
+    private func unfold(over id: UUID) {
+        folded.subtract(headings(over: id).filter { $0 != id })
+        editor?.onFold?()
+    }
+
+    func toggleFold(_ id: UUID? = nil) {
+        guard let id = id ?? headings(over: info(at: selectedRange.location).id).last else { return }
+        // Before folding, bring the caret out of what's about to go.
+        if !folded.contains(id), let heading = range(of: id), headings(over: info(at: selectedRange.location).id).contains(id), !NSLocationInRange(selectedRange.location, heading) {
+            selectedRange = NSRange(location: NSMaxRange(heading) - 1, length: 0)
+        }
+        folded.formSymmetricDifference([id])
+        editor?.onFold?()
+    }
+
+    /// Whether there's anything under a heading.
+    func hasSection(_ info: BlockInfo, at location: Int) -> Bool {
+        guard let level = info.kind.headingLevel else { return false }
+        let next = NSMaxRange(paragraph(at: location))
+        guard next < string.length else { return false }
+        return self.info(at: next).kind.headingLevel.map { $0 > level } ?? true
+    }
+
+    /// A block and whatever is folded away beneath it.
+    func unit(at location: Int) -> NSRange {
+        var range = paragraph(at: location)
+        while NSMaxRange(range) < string.length, foldedAway.contains(info(at: NSMaxRange(range)).id) { range.length += paragraph(at: NSMaxRange(range)).length }
+        return range
+    }
+
+    /// Where a folded section goes when it's moved one step: past the whole of the section next to it, so neither ends up
+    /// inside the other.
+    func neighbour(of range: NSRange, up: Bool) -> Int? {
+        guard folded.contains(info(at: range.location).id), let level = info(at: range.location).kind.headingLevel else { return nil }
+        func ends(_ location: Int) -> Bool { info(at: location).kind.headingLevel.map { $0 <= level } ?? false }
+        if up {
+            var target = paragraph(at: range.location - 1).location
+            while target > 0, !ends(target) { target = paragraph(at: target - 1).location }
+            return target
+        }
+        var target = NSMaxRange(paragraph(at: NSMaxRange(range)))
+        while target < string.length, !ends(target) { target = NSMaxRange(paragraph(at: target)) }
+        return target
+    }
+
+    func reveal(_ id: UUID) {
+        guard let range = range(of: id), let manager = textLayoutManager else { return }
+        if foldedAway.contains(id) { unfold(over: id) }
+        selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
+        layoutIfNeeded()
+        // Everything above has to be measured before it's known how far down this is.
+        manager.ensureLayout(for: manager.documentRange)
+        guard let start = manager.location(manager.documentRange.location, offsetBy: range.location), let fragment = manager.textLayoutFragment(for: start) else { return }
+        let top = -adjustedContentInset.top, lowest = max(manager.usageBoundsForTextContainer.maxY + textContainerInset.top + textContainerInset.bottom + adjustedContentInset.bottom - bounds.height, top)
+        let y = fragment.layoutFragmentFrame.minY + textContainerInset.top - adjustedContentInset.top - 12
+        setContentOffset(CGPoint(x: 0, y: min(max(y, top), lowest)), animated: false)
+        setNeedsLayout()
+    }
+}
+#endif

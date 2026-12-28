@@ -174,9 +174,12 @@ final class BlockEditorHost: UIView {
                 self?.text.run(command)
             }
         }
-        let isText = text.info(at: range.location).kind.isText
+        let info = text.info(at: range.location), isText = info.kind.isText
+        let fold = text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
+            UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak self] _ in self?.text.toggleFold(handled) },
+        ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
-        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + [
+        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + fold + [
             UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
             UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
         ])
@@ -225,7 +228,7 @@ final class BlockEditorHost: UIView {
         let after = visible.last { text.convert(text.frame(of: $0.fragment), to: overlay).midY < dragY }
         let line: CGFloat
         if let after {
-            drag.target = NSMaxRange(text.paragraph(at: after.location))
+            drag.target = NSMaxRange(text.unit(at: after.location))
             line = text.convert(text.frame(of: after.fragment), to: overlay).maxY + 4
         } else {
             drag.target = visible[0].location

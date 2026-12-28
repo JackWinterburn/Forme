@@ -21,12 +21,15 @@ extension BlockTextView {
                 for index in blocks.indices where blocks[index].kind == .todo { blocks[index].isDone = done }
                 return nil
             }
-        case .link: askForLink()
+        case .link: editLink()
         case .addImage: editor?.onAddImage?()
         case .selectBlock:
             let block = paragraphs(touching: range)
             selectedRange = NSRange(location: block.location, length: block.length - 1)
         case .addBlock: addBlock(after: paragraphs(touching: range))
+        case .fold: toggleFold()
+        case .table: break
+        case .insert(let insert): if let editor { insert.action(editor) }
         case .undo: undoManager?.undo()
         case .redo: undoManager?.redo()
         }
@@ -63,6 +66,13 @@ extension BlockTextView {
     // MARK: Kinds
 
     private func turn(_ range: NSRange, into kind: BlockKind) {
+        if kind == .table {
+            let table = Block.table(BlockTable(rows: 3, columns: 3))
+            insert([table])
+            // Not while the keyboard is still busy with the Return that chose this, or it goes on typing here.
+            DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: table.id) }
+            return
+        }
         guard kind.isText else { return insert([Block(kind)]) }
         edit(range, name: "Change Block") { blocks in
             // Choosing the same kind again goes back to plain text.
@@ -101,6 +111,7 @@ extension BlockTextView {
     /// The blocks a range touches, and those indented beneath the last of them.
     func family(of range: NSRange) -> NSRange {
         var result = paragraphs(touching: range)
+        result = NSUnionRange(result, unit(at: NSMaxRange(result) - 1))
         let indent = info(at: NSMaxRange(result) - 1).indent
         while NSMaxRange(result) < string.length, info(at: NSMaxRange(result)).indent > indent {
             result.length += paragraph(at: NSMaxRange(result)).length
@@ -112,11 +123,13 @@ extension BlockTextView {
         let range = family(of: editable(selectedRange))
         if step < 0 {
             guard range.location > 0 else { return }
-            move(range, to: paragraph(at: range.location - 1).location)
+            var target = paragraph(at: range.location - 1).location
+            while target > 0, foldedAway.contains(info(at: target).id) { target = paragraph(at: target - 1).location }
+            move(range, to: neighbour(of: range, up: true) ?? target)
         } else {
             guard NSMaxRange(range) < string.length else { return }
             // Past the whole of the next block, with whatever is beneath it.
-            move(range, to: NSMaxRange(family(of: NSRange(location: NSMaxRange(range), length: 0))))
+            move(range, to: neighbour(of: range, up: false) ?? NSMaxRange(family(of: NSRange(location: NSMaxRange(range), length: 0))))
         }
     }
 
@@ -270,13 +283,22 @@ extension BlockTextView {
 
     // MARK: Links
 
-    private func askForLink() {
+    private func editLink() {
         var range = editable(selectedRange)
         // With the caret in a link, the whole of it.
         if range.length == 0, range.location < string.length, textStorage.attribute(.target, at: range.location, effectiveRange: nil) != nil {
             textStorage.attribute(.target, at: range.location, longestEffectiveRange: &range, in: paragraph(at: range.location))
         }
         let now = range.location < string.length ? textStorage.attribute(.target, at: range.location, effectiveRange: nil) as? String : nil
+        askForLink(now: now) { [weak self] link in
+            guard let link else { self?.change(words: range, name: "Remove Link") { $0.link = nil }; return }
+            self?.setLink(link, on: range)
+        }
+    }
+
+    /// Asks for an address, and gives back nil to take the link away.
+    func askForLink(now: String?, then done: @escaping (String?) -> Void) {
+        let schemes = editor?.linkSchemes ?? []
         let alert = UIAlertController(title: now == nil ? "Add a link" : "Change link", message: nil, preferredStyle: .alert)
         alert.addTextField { field in
             field.placeholder = "example.com"
@@ -286,17 +308,15 @@ extension BlockTextView {
             field.autocorrectionType = .no
         }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        if now != nil {
-            alert.addAction(UIAlertAction(title: "Remove link", style: .destructive) { [weak self] _ in
-                self?.change(words: range, name: "Remove Link") { $0.link = nil }
-            })
+        if let now {
+            if let url = URL(string: now) { alert.addAction(UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.editor?.onOpenLink(url) }) }
+            alert.addAction(UIAlertAction(title: "Remove link", style: .destructive) { _ in done(nil) })
         }
-        let done = UIAlertAction(title: "Done", style: .default) { [weak self, weak alert] _ in
-            guard let self, let link = Self.address(alert?.textFields?.first?.text ?? "") else { return }
-            setLink(link, on: range)
+        let finish = UIAlertAction(title: "Done", style: .default) { [weak alert] _ in
+            if let link = Self.address(alert?.textFields?.first?.text ?? "", schemes) { done(link) }
         }
-        alert.addAction(done)
-        alert.preferredAction = done
+        alert.addAction(finish)
+        alert.preferredAction = finish
         var presenter = window?.rootViewController
         while let next = presenter?.presentedViewController { presenter = next }
         presenter?.present(alert, animated: true)
@@ -307,11 +327,17 @@ extension BlockTextView {
         insert([Block(.paragraph, RichText([.init(link, link: link)]))])
     }
 
+    func insertLink(_ address: String, title: String) {
+        let range = editable(selectedRange)
+        if range.length > 0 { return change(words: range, name: "Link") { $0.link = address } }
+        insert([Block(.paragraph, RichText([.init(title, link: address)]))])
+    }
+
     /// A full address from what someone typed, or nil if it can't be one.
-    static func address(_ typed: String) -> String? {
+    static func address(_ typed: String, _ schemes: Set<String> = ["http", "https", "mailto", "tel"]) -> String? {
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty, !typed.contains(where: \.isWhitespace) else { return nil }
-        if let scheme = URL(string: typed)?.scheme?.lowercased(), ["http", "https", "mailto", "tel"].contains(scheme) { return typed }
+        if let scheme = URL(string: typed)?.scheme?.lowercased(), schemes.contains(scheme) { return typed }
         guard !typed.contains("://") else { return nil }
         return typed.contains("@") && !typed.contains("/") ? "mailto:\(typed)" : typed.contains(".") ? "https://\(typed)" : nil
     }
@@ -354,23 +380,32 @@ extension BlockTextView {
 
     @objc func runShortcut(_ sender: UICommand) {
         guard let index = sender.propertyList as? Int, BlockCommand.shortcuts.indices.contains(index) else { return }
-        run(BlockCommand.shortcuts[index].command)
+        editor?.run(BlockCommand.shortcuts[index].command)
     }
 
-    @objc private func tabPressed() { if slash != nil { slash?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
+    @objc private func tabPressed() {
+        let info = info(at: selectedRange.location)
+        if slash == nil, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true {
+            DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: info.id) }
+            return
+        }
+        indentOrPick()
+    }
+
+    private func indentOrPick() { if slash != nil { slash?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
     @objc private func escapePressed() { if slash != nil { closeSlash() } else { run(.selectBlock) } }
     @objc private func menuUp() { slash?.menu.step(-1) }
     @objc private func menuDown() { slash?.menu.step(1) }
 
-    override func toggleBoldface(_ sender: Any?) { run(.style(.bold)) }
-    override func toggleItalics(_ sender: Any?) { run(.style(.italic)) }
-    override func toggleUnderline(_ sender: Any?) { run(.style(.underline)) }
+    override func toggleBoldface(_ sender: Any?) { editor?.run(.style(.bold)) }
+    override func toggleItalics(_ sender: Any?) { editor?.run(.style(.italic)) }
+    override func toggleUnderline(_ sender: Any?) { editor?.run(.style(.underline)) }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
-        case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline): isFirstResponder
-        case #selector(runShortcut): isFirstResponder
+        case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline): isFirstResponder || field != nil
+        case #selector(runShortcut): isFirstResponder || field != nil
         case #selector(paste(_:)): UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages || UIPasteboard.general.contains(pasteboardTypes: [Self.blocksType])
         default: super.canPerformAction(action, withSender: sender)
         }
@@ -408,7 +443,7 @@ extension BlockTextView {
         closeSlash()
         guard let host else { return }
         layoutIfNeeded()
-        let menu = SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil) { [weak self] command in self?.choose(command) }
+        let menu = SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }
         slash = (start, menu)
         host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument))
         setNeedsLayout()
@@ -443,6 +478,8 @@ extension BlockTextView {
 
 extension BlockTextView: UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
+        if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         return (!isFirstResponder || recognizer.modifierFlags.contains(.command)) && link(at: recognizer.location(in: self)) != nil
     }

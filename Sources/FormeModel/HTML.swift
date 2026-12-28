@@ -34,6 +34,12 @@ public enum HTML {
             case .code: result += "<pre><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
             case .image: break
+            case .table:
+                let table = BlockTable(block)
+                result += "<table>" + table.rows.enumerated().map { index, row in
+                    let tag = index == 0 && table.hasHeader ? "th" : "td"
+                    return "<tr>" + row.map { "<\(tag)>\(inline($0))</\(tag)>" }.joined() + "</tr>"
+                }.joined() + "</table>"
             default: result += "<p>\(text)</p>"
             }
         }
@@ -81,6 +87,8 @@ public enum HTML {
         private var kind: BlockKind?
         private var done = false
         private var pendingSpace = false
+        /// The table being read. One inside another is just part of the cell it's in.
+        private var table: (rows: [[RichText]], hasHeader: Bool, depth: Int)?
 
         private static let blockTags: Set<String> = [
             "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "aside", "pre", "hr", "table", "tr", "section",
@@ -120,6 +128,7 @@ public enum HTML {
                 }
             }
             finish()
+            endTable()
         }
 
         private mutating func open(_ tag: Tag) {
@@ -139,9 +148,21 @@ public enum HTML {
                     done = tag.attributes["checked"] != nil
                 }
                 return
-            case "td", "th":
-                if !text.isEmpty { text.append(.init(" | ")) }
-                pendingSpace = false
+            case "table":
+                finish()
+                if table == nil { table = ([], false, stack.count) }
+            case "tr" where isOwnTable:
+                finish()
+                table?.rows.append([])
+            case "td" where isOwnTable, "th" where isOwnTable:
+                finish()
+                if table?.rows.isEmpty == true { table?.rows.append([]) }
+                if name == "th", table?.rows.count == 1 { table?.hasHeader = true }
+                let span = min(max(Int(tag.attributes["colspan"] ?? "") ?? 1, 1), 50)
+                var row = table?.rows.popLast() ?? []
+                column = row.count
+                row += Array(repeating: RichText(), count: span)
+                table?.rows.append(row)
             default: break
             }
             guard !Self.voidTags.contains(name) else { return }
@@ -149,7 +170,7 @@ public enum HTML {
             if Self.blockTags.contains(name) { finish() }
             var element = Element(name: name)
             switch name {
-            case "b", "strong", "th": element.styles = [.bold]
+            case "b", "strong": element.styles = [.bold]
             case "i", "em", "cite": element.styles = [.italic]
             case "u", "ins": element.styles = [.underline]
             case "s", "strike", "del": element.styles = [.strikethrough]
@@ -183,8 +204,26 @@ public enum HTML {
 
         private mutating func close(_ name: String) {
             guard let index = stack.lastIndex(where: { $0.name == name }) else { return }
-            if Self.blockTags.contains(name) { finish() }
+            if Self.blockTags.contains(name) || name == "td" || name == "th" { finish() }
             stack.removeSubrange(index...)
+            if name == "td" || name == "th", isOwnTable { column = nil }
+            if name == "table", let table, stack.count <= table.depth { endTable() }
+        }
+
+        /// Where the cell being read goes, or nil between cells.
+        private var column: Int?
+        private var isOwnTable: Bool { stack.filter { $0.name == "table" }.count == 1 }
+
+        private mutating func endTable() {
+            guard let table else { return }
+            (self.table, column) = (nil, nil)
+            let rows = table.rows.filter { !$0.isEmpty }
+            // Web pages and emails use tables of one column to lay things out.
+            if rows.contains(where: { $0.count > 1 }) {
+                blocks.append(.table(BlockTable(rows, hasHeader: table.hasHeader)))
+            } else {
+                blocks += rows.flatMap(\.self).filter { !$0.isEmpty }.map { Block(.paragraph, $0) }
+            }
         }
 
         private mutating func add(_ string: String) {
@@ -230,6 +269,11 @@ public enum HTML {
                 body = body.trimmed
             }
             guard !body.isEmpty else { return }
+            if let column, let table, let row = table.rows.last, row.indices.contains(column) {
+                self.table?.rows[table.rows.count - 1][column] = row[column].isEmpty ? body : .joined([row[column], body])
+                (kind, done) = (nil, false)
+                return
+            }
             let fallback: BlockKind = isInside("pre") ? .code : isInside("blockquote") ? .quote : isInside("aside") ? .callout : .paragraph
             let kind = kind ?? fallback
             // Paragraphs of one quote belong together.

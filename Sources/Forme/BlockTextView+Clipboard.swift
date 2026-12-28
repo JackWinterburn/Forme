@@ -18,11 +18,14 @@ extension BlockTextView {
     }
 
     override func copy(_ sender: Any?) {
-        let blocks = selectedBlocks
+        copy(blocks: selectedBlocks)
+    }
+
+    func copy(blocks: [Block]) {
         guard !blocks.isEmpty else { return }
         var item: [String: Any] = [UTType.html.identifier: HTML.write(blocks)]
         // Plain words for a single block, Markdown for more, which keeps lists and headings readable anywhere.
-        item[UTType.utf8PlainText.identifier] = blocks.count == 1 ? blocks[0].text.plain : Markdown.write(blocks)
+        item[UTType.utf8PlainText.identifier] = blocks.count == 1 && blocks[0].kind.isText ? blocks[0].text.plain : Markdown.write(blocks)
         if let data = try? JSONEncoder().encode(blocks) { item[Self.blocksType] = data }
         // Another document has its own images, so take these along.
         let files = blocks.compactMap(\.source).reduce(into: [String: Data]()) { files, source in
@@ -40,13 +43,13 @@ extension BlockTextView {
     override func paste(_ sender: Any?) {
         let board = UIPasteboard.general
         if info(at: editable(selectedRange).location).kind == .code, let text = board.string { return insert(plain: text) }
-        if let data = board.data(forPasteboardType: Self.blocksType), let blocks = try? JSONDecoder().decode([Block].self, from: data) {
+        if let blocks = ownBlocks {
             let files = board.data(forPasteboardType: Self.filesType).flatMap { try? JSONDecoder().decode([String: Data].self, from: $0) } ?? [:]
             for (source, data) in files where (editor?.image(source)).map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true { editor?.onImageFile?(source, data) }
             return insert(blocks)
         }
         let html = Self.html(on: board)
-        if let text = board.string, selectedRange.length > 0, let link = Self.address(text), text.contains("://") { return setLink(link, on: editable(selectedRange)) }
+        if let text = board.string, selectedRange.length > 0, let link = Self.address(text, editor?.linkSchemes ?? []), text.contains("://") { return setLink(link, on: editable(selectedRange)) }
         if board.hasImages, html == nil, !board.hasStrings {
             for data in Self.images(on: board) { editor?.onImageData?(data) }
             return
@@ -55,6 +58,14 @@ extension BlockTextView {
         if let blocks = Self.richText(on: board), !blocks.isEmpty { return insert(blocks) }
         if let text = board.string { insert(markdown: text) }
     }
+
+    /// Copied from this document or another.
+    private var ownBlocks: [Block]? {
+        UIPasteboard.general.data(forPasteboardType: Self.blocksType).flatMap { try? JSONDecoder().decode([Block].self, from: $0) }
+    }
+
+    /// Whatever words are on the clipboard, for a table's cell to make what it can of.
+    func pastedBlocks() -> [Block]? { ownBlocks ?? Self.html(on: .general).map(HTML.read) }
 
     override func pasteAndMatchStyle(_ sender: Any?) { if let text = UIPasteboard.general.string { insert(plain: text) } }
 
@@ -87,7 +98,7 @@ extension BlockTextView {
             let words = (text.string as NSString).substring(with: range).replacingOccurrences(of: BlockText.object, with: "")
             for (index, part) in words.components(separatedBy: "\n").enumerated() {
                 if index > 0 { lines.append(RichText()) }
-                lines[lines.count - 1].append(.init(part, styles, link: link.flatMap(address)))
+                lines[lines.count - 1].append(.init(part, styles, link: link.flatMap { address($0) }))
             }
         }
         return lines.map(\.trimmed).filter { !$0.isEmpty }.map { Block(.paragraph, $0) }

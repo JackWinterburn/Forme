@@ -33,11 +33,43 @@ public enum Markdown {
                 result += fence + "\n" + code + "\n" + fence
             case .divider: result += "---"
             case .image: result += "![\(block.text.plain)](\(image(block.source ?? "")))"
+            case .table: result += table(BlockTable(block))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
             previous = block
         }
         return result
+    }
+
+    /// The first row has to be the header, whether or not it looks like one.
+    private static func table(_ table: BlockTable) -> String {
+        func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
+        var lines = table.rows.map { row($0.map { inline($0).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }) }
+        lines.insert(row(Array(repeating: "---", count: table.columnCount)), at: 1)
+        return lines.joined(separator: "\n")
+    }
+
+    /// The cells of a line, cut at each bar that isn't escaped or inside code.
+    private static func cells(_ line: String) -> [String] {
+        var cells = [""], inCode = false, escaped = false
+        for character in line.trimmingCharacters(in: .whitespaces) {
+            if escaped {
+                // Only the bar's own escape belongs to the table. The rest are the words'.
+                cells[cells.count - 1] += character == "|" ? "|" : "\\" + String(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "|", !inCode {
+                cells.append("")
+            } else {
+                if character == "`" { inCode.toggle() }
+                cells[cells.count - 1].append(character)
+            }
+        }
+        if escaped { cells[cells.count - 1] += "\\" }
+        if cells.count > 1, cells[0].allSatisfy(\.isWhitespace) { cells.removeFirst() }
+        if cells.count > 1, cells[cells.count - 1].allSatisfy(\.isWhitespace) { cells.removeLast() }
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     /// Plain words that would be read back as a heading or a list.
@@ -179,6 +211,20 @@ public enum Markdown {
             }
             if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/) {
                 blocks.append(Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))]))
+                levels = []
+                continue
+            }
+            if trimmed.contains("|"), index + 1 < lines.count, lines[index + 1].contains("-"),
+               lines[index + 1].wholeMatch(of: /\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*/) != nil, cells(lines[index + 1]).count == cells(trimmed).count {
+                var rows = [cells(trimmed)]
+                index += 2
+                while index < lines.count, lines[index].contains("|") {
+                    rows.append(Array(cells(lines[index]).prefix(rows[0].count)))
+                    index += 1
+                }
+                index -= 1
+                let breaks = try! Regex("<br ?/?>").ignoresCase()
+                blocks.append(.table(BlockTable(rows.map { $0.map { .joined($0.split(separator: breaks, omittingEmptySubsequences: false).map { parse(String($0)) }) } })))
                 levels = []
                 continue
             }
