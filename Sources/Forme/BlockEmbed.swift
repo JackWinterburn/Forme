@@ -70,13 +70,11 @@ final class LiveChange {
 /// Holds an embed's place in the text.
 final class EmbedAttachment: NSTextAttachment {
     let block: Block
-    private let embed: BlockEmbed?
-    private let theme: BlockTheme
+    private let format: BlockText?
 
-    init(_ block: Block, _ embed: BlockEmbed, _ theme: BlockTheme) {
+    init(_ block: Block, _ format: BlockText) {
         self.block = block
-        self.embed = embed
-        self.theme = theme
+        self.format = format
         super.init(data: nil, ofType: nil)
         // Without a picture of its own the system draws a file icon.
         image = UIImage()
@@ -84,15 +82,14 @@ final class EmbedAttachment: NSTextAttachment {
 
     required init?(coder: NSCoder) {
         block = Block()
-        embed = nil
-        theme = BlockTheme()
+        format = nil
         super.init(coder: coder)
     }
 
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment: CGRect, position: CGPoint) -> CGRect {
         let width = (textContainer?.size.width ?? proposedLineFragment.width) - BlockTheme.inset(block.kind, indent: block.indent)
-        return MainActor.assumeIsolated { CGRect(x: 0, y: 0, width: width, height: embed?.height(block, width: width, theme: theme) ?? 0) }
+        return MainActor.assumeIsolated { CGRect(x: 0, y: 0, width: width, height: format?.height(of: block, width: width) ?? 0) }
     }
 }
 

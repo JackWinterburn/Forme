@@ -20,9 +20,9 @@ extension BlockEditor {
             guard let field = field as? UITextView, field.selectedRange.length > 0 else { return nil }
             return WordCount([field.textStorage.mutableString.substring(with: field.selectedRange)])
         }
-        let range = view.editable(view.selectedRange)
-        guard view.isFirstResponder, range.length > 0 else { return nil }
-        return WordCount(BlockText.blocks(in: view.textStorage.attributedSubstring(from: range)))
+        let text = text, range = text.editable(text.selectedRange)
+        guard text.isFirstResponder, range.length > 0 else { return nil }
+        return WordCount(BlockText.blocks(in: text.textStorage.attributedSubstring(from: range)))
     }
 }
 #endif

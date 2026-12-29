@@ -134,9 +134,10 @@ class CardView: UIView, EmbedOptions {
 
     /// The same as beside the block, which acts on the block with the caret.
     private var menu: [UIMenuElement] {
-        guard let view = editor?.view, let range = view.range(of: block.id) else { return [] }
-        view.select(.init(block.id, 1))
-        return view.host?.options(block.id, range).children ?? options
+        guard let text = enclosingText ?? editor?.view, let range = text.range(of: block.id) else { return [] }
+        if editor?.text !== text { if editor?.text.isFirstResponder == true { _ = text.becomeFirstResponder() } else { text.takeFocus() } }
+        text.select(.init(block.id, 1))
+        return editor?.view.host?.options(block.id, range, in: text).children ?? options
     }
 
     func show(_ block: Block) {

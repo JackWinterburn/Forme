@@ -14,23 +14,33 @@ public struct BlockRenderer {
     private let manager = NSTextLayoutManager()
     private let supplier: FragmentSupplier
     private let fragments: [BlockFragment]
+    /// What's in the containers, by the index of the container's fragment.
+    private let parts: [Int: [PrintedPart]]
 
     /// - Parameter width: The width of the words, without margins.
     public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
         var theme = theme.applying(document.settings)
         theme.followsTextSize = false
-        self.theme = theme
+        var format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
+        format.isPrinting = true
+        self.init(BlockTree.nest(document.blocks), width: width, format: format, image: image, isPart: false)
+    }
+
+    private init(_ blocks: [Block], width: CGFloat, format: BlockText, image: @escaping (String) -> URL?, isPart: Bool = true) {
+        let blocks = blocks.flatMap { (format.embed($0.kind) as? PartsEmbed)?.printed($0) ?? [$0] }
+        self.format = format
         self.image = image
-        format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
-        supplier = FragmentSupplier(theme: theme)
+        theme = format.theme
+        supplier = FragmentSupplier(theme: theme, flattensSymbols: true)
         let container = NSTextContainer(size: CGSize(width: width, height: 0))
         container.lineFragmentPadding = 0
         manager.textContainer = container
         manager.delegate = supplier
         storage.addTextLayoutManager(manager)
-        let text = format.attributed(document.blocks)
+        let text = format.attributed(blocks)
         BlockText.renumber(text)
-        format.outline.read(text, readers: format.outlineReaders)
+        // The document's headings, not only those in this part of it.
+        if !isPart { format.outline.read(text, readers: format.outlineReaders) }
         storage.textStorage?.setAttributedString(text)
         manager.ensureLayout(for: manager.documentRange)
         var fragments: [BlockFragment] = []
@@ -39,18 +49,22 @@ public struct BlockRenderer {
             return true
         }
         self.fragments = fragments
+        var parts: [Int: [PrintedPart]] = [:]
+        for (index, fragment) in fragments.enumerated() {
+            guard let info = fragment.info, let embed = format.embed(info.kind) as? PartsEmbed else { continue }
+            let block = info.block(RichText()), inset = BlockTheme.inset(info.kind, indent: info.indent)
+            parts[index] = embed.layout(block, width: width - inset, format: format).frames.map { place in
+                PrintedPart(renderer: BlockRenderer(block.contents(of: place.part), width: place.frame.width, format: format, image: image), origin: CGPoint(x: inset + place.frame.minX, y: place.frame.minY))
+            }
+        }
+        self.parts = parts
     }
 
-    private final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
-        let theme: BlockTheme
-        init(theme: BlockTheme) { self.theme = theme }
-
-        func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
-            let fragment = BlockFragment(textElement: element, range: element.elementRange)
-            fragment.theme = theme
-            fragment.flattensSymbols = true
-            return fragment
-        }
+    /// One part of a container, with a layout of its own.
+    private struct PrintedPart {
+        let renderer: BlockRenderer
+        /// From the left of the page's words, and the top of the container.
+        let origin: CGPoint
     }
 
     // MARK: Output
@@ -60,18 +74,19 @@ public struct BlockRenderer {
         let settings = UIGraphicsPDFRendererFormat()
         settings.documentInfo = [kCGPDFContextTitle as String: title]
         // Only headings that something leads to are given a name.
-        let targets = Set(embedLinks().map(\.block))
+        let targets = targets
         return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page), format: settings).pdfData { output in
-            for slice in slices(height: page.height - margin * 2) {
+            let pages = pages(height: page.height - margin * 2)
+            for slice in pages.slices {
                 output.beginPage()
                 let context = output.cgContext
                 UIColor.white.setFill()
                 context.fill(CGRect(origin: .zero, size: page))
                 context.saveGState()
                 context.translateBy(x: margin, y: margin - slice.lowerBound)
-                draw(slice, in: context)
-                addLinks(slice, to: output)
-                addPlaces(slice, targets, to: output)
+                draw(slice, pages, in: context)
+                addLinks(slice, pages, to: output)
+                addPlaces(slice, pages, targets, to: output)
                 context.restoreGState()
             }
         }
@@ -86,21 +101,31 @@ public struct BlockRenderer {
             UIColor.white.setFill()
             output.fill(CGRect(origin: .zero, size: size))
             output.cgContext.translateBy(x: margin, y: margin)
-            draw(0..<size.height, in: output.cgContext)
+            draw(0..<size.height, Pages(), in: output.cgContext)
         }
     }
 
-    private func draw(_ slice: Range<CGFloat>, in context: CGContext) {
+    private func draw(_ slice: Range<CGFloat>, _ pages: Pages, in context: CGContext) {
         let width = manager.textContainer?.size.width ?? 0
         context.saveGState()
         context.clip(to: CGRect(x: -40, y: slice.lowerBound - (slice.lowerBound == 0 ? 20 : 0), width: width + 80, height: slice.upperBound - slice.lowerBound + (slice.lowerBound == 0 ? 20 : 0)))
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            for fragment in fragments where extent(fragment).overlaps(slice) {
-                let origin = fragment.layoutFragmentFrame.origin
+            for (index, fragment) in fragments.enumerated() where pages.extent(index, extent(fragment)).overlaps(slice) {
+                var origin = fragment.layoutFragmentFrame.origin
+                origin.y += pages.shift(index)
                 fragment.draw(at: origin, in: context)
                 guard let info = fragment.info, !info.kind.isText else { continue }
+                if parts[index] != nil {
+                    eachPiece(of: index, pages, within: slice) { part, piece, place in
+                        context.saveGState()
+                        context.translateBy(x: place.x, y: place.y)
+                        part.draw(piece, Pages(), in: context)
+                        context.restoreGState()
+                    }
+                    continue
+                }
                 let inset = BlockTheme.inset(info.kind, indent: info.indent), block = info.block(RichText()), embed = format.embed(info.kind)
-                let rect = CGRect(x: inset, y: origin.y + fragment.textBounds.minY, width: width - inset, height: embed.height(block, width: width - inset, theme: theme))
+                let rect = CGRect(x: inset, y: origin.y + fragment.textBounds.minY, width: width - inset, height: format.height(of: block, width: width - inset))
                 UIGraphicsPushContext(context)
                 embed.draw(block, in: rect, theme: theme, image: image)
                 UIGraphicsPopContext()
@@ -120,64 +145,165 @@ public struct BlockRenderer {
         return (words.minY - padding)..<max(words.maxY + padding, words.minY - padding + 1)
     }
 
-    /// Cuts the document into pages: between blocks if possible, never just under a heading, and never so that a single line
-    /// is left on its own.
-    func slices(height: CGFloat) -> [Range<CGFloat>] {
-        guard let last = fragments.last else { return [0..<height] }
-        var cuts: [CGFloat] = []
+    /// Where the page can end within these blocks: between them if possible, never just under a heading, and never so that a
+    /// single line is left on its own.
+    private var cuts: [(y: CGFloat, index: Int)] {
+        var cuts: [(CGFloat, Int)] = []
         var afterHeading = false
-        for fragment in fragments {
+        for (index, fragment) in fragments.enumerated() {
             let extent = extent(fragment)
-            if !afterHeading { cuts.append(extent.lowerBound) }
+            if !afterHeading { cuts.append((extent.lowerBound, index)) }
             afterHeading = fragment.info?.kind.isHeading == true
+            if parts[index] != nil { continue }
             if let info = fragment.info, !info.kind.isText {
                 let width = (manager.textContainer?.size.width ?? 0) - BlockTheme.inset(info.kind, indent: info.indent)
-                cuts += format.embed(info.kind).cuts(info.block(RichText()), width: width, theme: theme).map { extent.lowerBound + $0 }
+                cuts += format.embed(info.kind).cuts(info.block(RichText()), width: width, theme: theme).map { (extent.lowerBound + $0, index) }
                 continue
             }
             let lines = fragment.writtenLines
             guard lines.count > 3 else { continue }
-            for line in lines[2..<(lines.count - 1)] { cuts.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY) }
+            for line in lines[2..<(lines.count - 1)] { cuts.append((fragment.layoutFragmentFrame.minY + line.typographicBounds.minY, index)) }
         }
-        let end = extent(last).upperBound
-        var result: [Range<CGFloat>] = []
-        var top: CGFloat = 0
-        while end - top > height {
-            // With nowhere good to cut, as in an enormous image, cut anyway.
-            let cut = cuts.last { $0 > top + 1 && $0 <= top + height } ?? top + height
-            result.append(top..<cut)
-            top = cut
-        }
-        result.append(top..<max(end, top + 1))
-        return result
+        return cuts
     }
 
+    private var end: CGFloat { fragments.last.map { extent($0).upperBound } ?? 0 }
+
+    /// How the document is cut up. Lines in one column seldom end level with those in the next, so each column is cut where
+    /// suits it, and what comes after the cut moves down to the next page.
+    private struct Pages {
+        struct Break {
+            /// In the part's own measure.
+            var at: CGFloat
+            var gap: CGFloat
+        }
+
+        var slices: [Range<CGFloat>] = []
+        /// By the container's index, then the part's.
+        var breaks: [Int: [Int: [Break]]] = [:]
+        /// How much taller each container has become.
+        var growth: [Int: CGFloat] = [:]
+
+        /// How far down a block has moved.
+        func shift(_ index: Int) -> CGFloat { growth.isEmpty ? 0 : growth.reduce(0) { $1.key < index ? $0 + $1.value : $0 } }
+
+        func extent(_ index: Int, _ extent: Range<CGFloat>) -> Range<CGFloat> {
+            let shift = shift(index)
+            return (extent.lowerBound + shift)..<(extent.upperBound + shift + (growth[index] ?? 0))
+        }
+    }
+
+    func slices(height: CGFloat) -> [Range<CGFloat>] { pages(height: height).slices }
+
+    private func pages(height: CGFloat) -> Pages {
+        var pages = Pages()
+        guard !fragments.isEmpty else {
+            pages.slices = [0..<height]
+            return pages
+        }
+        let cuts = cuts, containers = parts.keys.sorted()
+        var top: CGFloat = 0
+        func bottom() -> CGFloat { end + pages.shift(fragments.count) }
+        while bottom() - top > height {
+            let limit = top + height
+            if let index = containers.first(where: { let extent = pages.extent($0, extent(fragments[$0])); return extent.lowerBound < limit && extent.upperBound > limit }),
+               split(index, at: limit, from: top, &pages) {
+                pages.slices.append(top..<limit)
+                top = limit
+                continue
+            }
+            // With nowhere good to cut, as in an enormous image, cut anyway.
+            let cut = cuts.last { let y = $0.y + pages.shift($0.index); return y > top + 1 && y <= limit }.map { $0.y + pages.shift($0.index) } ?? limit
+            pages.slices.append(top..<cut)
+            top = cut
+        }
+        pages.slices.append(top..<max(bottom(), top + 1))
+        return pages
+    }
+
+    /// Lets the page end part of the way down a container. False if none of it would fit, so all of it should go on the next.
+    private func split(_ index: Int, at limit: CGFloat, from top: CGFloat, _ pages: inout Pages) -> Bool {
+        guard let parts = parts[index] else { return false }
+        let start = pages.extent(index, extent(fragments[index])).lowerBound
+        var breaks = pages.breaks[index] ?? [:], fits = false
+        for (number, part) in parts.enumerated() {
+            let moved = (breaks[number] ?? []).reduce(0) { $0 + $1.gap }, y = start + part.origin.y + moved
+            if y + part.renderer.end <= limit { fits = true; continue }
+            guard let cut = part.renderer.cuts.last(where: { y + $0.y > top + 1 && y + $0.y <= limit })?.y else { continue }
+            if cut > 1 { fits = true }
+            breaks[number, default: []].append(.init(at: cut, gap: limit - y - cut))
+        }
+        guard fits else { return false }
+        pages.breaks[index] = breaks
+        let height = extent(fragments[index]).upperBound - extent(fragments[index]).lowerBound
+        let now = parts.enumerated().map { number, part in part.origin.y + part.renderer.end + (breaks[number] ?? []).reduce(0) { $0 + $1.gap } }.max() ?? height
+        pages.growth[index] = max(now - height, 0)
+        return true
+    }
+
+    /// The runs of a container's parts that fall on a page, and where each part's own top left would be for it.
+    private func eachPiece(of index: Int, _ pages: Pages, within slice: Range<CGFloat>, _ body: (BlockRenderer, Range<CGFloat>, CGPoint) -> Void) {
+        let start = pages.extent(index, extent(fragments[index])).lowerBound
+        for (number, part) in (parts[index] ?? []).enumerated() {
+            var from: CGFloat = 0, moved: CGFloat = 0
+            for next in (pages.breaks[index]?[number] ?? []).map({ $0 as Pages.Break? }) + [nil] {
+                let to = next?.at ?? part.renderer.end + 40, y = start + part.origin.y + moved
+                let top = max(from, slice.lowerBound - y), bottom = min(to, slice.upperBound - y)
+                if top < bottom { body(part.renderer, top..<bottom, CGPoint(x: part.origin.x, y: y)) }
+                (from, moved) = (to, moved + (next?.gap ?? 0))
+            }
+        }
+    }
+
+    /// The blocks that embeds lead to, here and in the parts.
+    private var targets: Set<UUID> { parts.values.joined().reduce(into: Set(embedLinks().map(\.block))) { $0.formUnion($1.renderer.targets) } }
+
     /// Where embeds lead to other blocks, such as from a table of contents to its headings.
-    private func embedLinks() -> [(rect: CGRect, block: UUID)] {
-        fragments.flatMap { fragment -> [(rect: CGRect, block: UUID)] in
+    private func embedLinks() -> [(index: Int, rect: CGRect, block: UUID)] {
+        fragments.enumerated().flatMap { index, fragment -> [(index: Int, rect: CGRect, block: UUID)] in
             guard let info = fragment.info, !info.kind.isText else { return [] }
             let inset = BlockTheme.inset(info.kind, indent: info.indent), width = (manager.textContainer?.size.width ?? 0) - inset
             let top = fragment.layoutFragmentFrame.minY + fragment.textBounds.minY
-            return format.embed(info.kind).links(info.block(RichText()), width: width, theme: theme).map { ($0.rect.offsetBy(dx: inset, dy: top), $0.block) }
+            return format.embed(info.kind).links(info.block(RichText()), width: width, theme: theme).map { (index, $0.rect.offsetBy(dx: inset, dy: top), $0.block) }
         }
     }
 
-    private func addPlaces(_ slice: Range<CGFloat>, _ targets: Set<UUID>, to output: UIGraphicsPDFRendererContext) {
+    private func addPlaces(_ slice: Range<CGFloat>, _ pages: Pages, _ targets: Set<UUID>, to output: UIGraphicsPDFRendererContext) {
         guard !targets.isEmpty else { return }
+        for index in parts.keys {
+            eachPiece(of: index, pages, within: slice) { part, piece, place in
+                output.cgContext.saveGState()
+                output.cgContext.translateBy(x: place.x, y: place.y)
+                part.addPlaces(piece, Pages(), targets, to: output)
+                output.cgContext.restoreGState()
+            }
+        }
         let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
-        for (rect, block) in embedLinks() where slice.contains(rect.midY) { output.setDestinationWithName(block.uuidString, for: rect.applying(toPage)) }
-        for fragment in fragments {
-            guard let id = fragment.info?.id, targets.contains(id), case let top = extent(fragment).lowerBound, slice.contains(top) else { continue }
+        for (index, rect, block) in embedLinks() {
+            let rect = rect.offsetBy(dx: 0, dy: pages.shift(index))
+            if slice.contains(rect.midY) { output.setDestinationWithName(block.uuidString, for: rect.applying(toPage)) }
+        }
+        for (index, fragment) in fragments.enumerated() {
+            // A band at the very top starts just above it.
+            guard let id = fragment.info?.id, targets.contains(id), case let top = max(pages.extent(index, extent(fragment)).lowerBound, 0), slice.contains(top) else { continue }
             output.addDestination(withName: id.uuidString, at: CGPoint(x: 0, y: max(top - 8, slice.lowerBound)).applying(toPage))
         }
     }
 
-    private func addLinks(_ slice: Range<CGFloat>, to output: UIGraphicsPDFRendererContext) {
+    private func addLinks(_ slice: Range<CGFloat>, _ pages: Pages, to output: UIGraphicsPDFRendererContext) {
+        for index in parts.keys {
+            eachPiece(of: index, pages, within: slice) { part, piece, place in
+                output.cgContext.saveGState()
+                output.cgContext.translateBy(x: place.x, y: place.y)
+                part.addLinks(piece, Pages(), to: output)
+                output.cgContext.restoreGState()
+            }
+        }
         guard let text = storage.textStorage else { return }
         let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
-        for fragment in fragments {
+        for (index, fragment) in fragments.enumerated() {
             guard let info = fragment.info, !info.kind.isText, let url = format.embed(info.kind).address(info.block(RichText())) else { continue }
-            let inset = BlockTheme.inset(info.kind, indent: info.indent), extent = extent(fragment)
+            let inset = BlockTheme.inset(info.kind, indent: info.indent), extent = pages.extent(index, extent(fragment))
             if slice.contains((extent.lowerBound + extent.upperBound) / 2) {
                 output.setURL(url, for: CGRect(x: inset, y: extent.lowerBound, width: (manager.textContainer?.size.width ?? 0) - inset, height: extent.upperBound - extent.lowerBound).applying(toPage))
             }
@@ -185,7 +311,9 @@ public struct BlockRenderer {
         text.enumerateAttribute(.target, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let link = value as? String, let url = URL(string: link), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
                   let end = manager.location(start, offsetBy: range.length), let words = NSTextRange(location: start, end: end) else { return }
+            let shift = pages.growth.isEmpty ? 0 : pages.shift(fragments.lastIndex { manager.offset(from: manager.documentRange.location, to: $0.rangeInElement.location) <= range.location } ?? 0)
             manager.enumerateTextSegments(in: words, type: .standard, options: []) { _, rect, _, _ in
+                let rect = rect.offsetBy(dx: 0, dy: shift)
                 if slice.contains(rect.midY) { output.setURL(url, for: rect.applying(toPage)) }
                 return true
             }

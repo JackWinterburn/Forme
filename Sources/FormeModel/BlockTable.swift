@@ -97,10 +97,12 @@ extension Block {
     }
 
     /// Everything there is to read in the block, wherever it's kept.
-    public var texts: [RichText] { written + named }
+    public var texts: [RichText] { own + named + contents.flatMap(\.texts) }
 
     /// Only what somebody wrote.
-    var written: [RichText] { [text] + (caption.map { [$0] } ?? []) + (table?.rows.flatMap(\.self) ?? []) }
+    var written: [RichText] { own + contents.flatMap(\.written) }
+
+    private var own: [RichText] { [text] + (caption.map { [$0] } ?? []) + (table?.rows.flatMap(\.self) ?? []) }
 }
 
 extension RichText {

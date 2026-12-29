@@ -6,6 +6,8 @@ import UIKit
 final class BookmarkOffer: UIButton {
     let block: UUID
     let words: RichText
+    /// What the link is in, which may be a column.
+    weak var text: BlockTextView?
 
     init(_ block: UUID, _ words: RichText, _ theme: BlockTheme, onPick: @escaping () -> Void) {
         (self.block, self.words) = (block, words)
@@ -75,29 +77,37 @@ extension BlockTextView {
     }
 
     private func offerBookmark() {
-        offer?.removeFromSuperview()
+        root.offer?.removeFromSuperview()
         let id = info(at: selectedRange.location).id
         guard editor?.media.lookUp != nil, let words = block(id)?.text else { return }
         let button = BookmarkOffer(id, words, theme) { [weak self] in self?.showAsBookmark(id) }
-        offer = button
-        addSubview(button)
-        setNeedsLayout()
+        button.text = self
+        root.offer = button
+        // Not in a column, which ends where its words do.
+        root.addSubview(button)
+        root.setNeedsLayout()
         UIAccessibility.post(notification: .announcement, argument: "Pasted a link. It can be shown as a bookmark.")
     }
 
     /// Under the link, until the caret leaves it or the words change.
     func layoutOffer() {
+        if isPart { return root.layoutOffer() }
         guard let offer else { return }
-        guard info(at: selectedRange.location).id == offer.block, selectedRange.length == 0, let range = range(of: offer.block), block(offer.block)?.text == offer.words,
-              selectedRange.location == NSMaxRange(range) - 1, let end = position(from: beginningOfDocument, offset: NSMaxRange(range) - 1) else {
+        guard let text = offer.text, text.isDescendant(of: self), editor?.text === text, let caret = text.caret(offering: offer) else {
             offer.removeFromSuperview()
             return self.offer = nil
         }
-        let caret = caretRect(for: end)
         guard caret.minY.isFinite, caret.height.isFinite else { return }
-        let left = textContainerInset.left + BlockTheme.inset(.paragraph, indent: info(at: range.location).indent)
-        offer.frame.origin = CGPoint(x: min(left, max(bounds.width - offer.bounds.width - 8, 8)), y: caret.maxY + 6)
+        let place = convert(caret, from: text), left = convert(CGPoint(x: text.textContainerInset.left + BlockTheme.inset(.paragraph, indent: text.info(at: text.selectedRange.location).indent), y: 0), from: text).x
+        offer.frame.origin = CGPoint(x: min(left, max(bounds.width - offer.bounds.width - 8, 8)), y: place.maxY + 6)
         bringSubviewToFront(offer)
+    }
+
+    /// Where the caret is, if it's still at the end of the link as it was pasted.
+    private func caret(offering offer: BookmarkOffer) -> CGRect? {
+        guard selectedRange.length == 0, info(at: selectedRange.location).id == offer.block, let range = range(of: offer.block), block(offer.block)?.text == offer.words,
+              selectedRange.location == NSMaxRange(range) - 1, let end = position(from: beginningOfDocument, offset: selectedRange.location) else { return nil }
+        return caretRect(for: end)
     }
 
     // MARK: To and from a link

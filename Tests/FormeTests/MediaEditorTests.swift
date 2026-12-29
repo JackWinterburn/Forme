@@ -192,6 +192,33 @@ struct BookmarkEditorTests {
         #expect(typist.view.blocks[0].bookmark?.title == "Herons")
     }
 
+    @Test func theyWorkInColumns() async throws {
+        let (typist, pages) = typist([.columns(2), Block(.paragraph, "After")])
+        typist.view.layoutIfNeeded()
+        let column = try #require(typist.view.partTexts.last)
+        column.takeFocus()
+        try #require(typist.editor.text === column)
+        #expect(column.insert(address: "https://a.example/one"))
+        typist.view.layoutIfNeeded()
+        let offer = try #require(typist.view.offer)
+        #expect(offer.superview === typist.view && offer.frame.minX > typist.view.bounds.midX - 40, "beneath the link, in its column: \(offer.frame)")
+        offer.sendActions(for: .touchUpInside)
+        try await settle(typist)
+        func card() -> Block? { typist.editor.document.blocks.first { $0.kind == .bookmark } }
+        let id = try #require(card()?.id)
+        #expect(card()?.bookmark?.title == "Herons" && card()?.place != nil && pages.asked.count == 1)
+        let view = try #require(typist.editor.text(holding: id)?.embedViews[id]?.view as? BookmarkBlockView)
+        #expect(view.face.accessibilityLabel?.contains("Herons") == true, "it's shown at once")
+        typist.editor.text(holding: id)?.turnIntoLink(id)
+        #expect(card() == nil && typist.editor.document.blocks.contains { $0.onlyLink == "https://a.example/one" && $0.place != nil })
+        // A file that took a while goes where it was asked for.
+        let place = typist.editor.caretBlock
+        typist.view.select(.init(typist.view.blocks[1].id, 0))
+        typist.editor.insertFiles([AttachedFile("a.zip", name: "a.zip")], after: place)
+        #expect(typist.editor.document.blocks.first { $0.kind == .file }?.place != nil)
+        #expect(typist.editor.document.blocks.flatMap(\.texts).contains { $0.plain == "a.zip" })
+    }
+
     @Test func pressingItOpensThePage() throws {
         let (typist, _) = typist([.bookmark(Bookmark("https://a.example/one")), .bookmark(Bookmark("javascript:alert(1)")), Block()])
         var opened: [String] = []
@@ -199,7 +226,7 @@ struct BookmarkEditorTests {
         typist.view.layoutIfNeeded()
         for block in typist.view.blocks.prefix(2) { try #require(typist.view.embedViews[block.id]?.view as? BookmarkBlockView).open() }
         #expect(opened == ["https://a.example/one"])
-        let titles = typist.view.host?.options(typist.view.blocks[0].id, typist.view.paragraph(at: 0)).children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.map(\.title) ?? []
+        let titles = typist.view.host?.options(typist.view.blocks[0].id, typist.view.paragraph(at: 0), in: typist.view).children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.map(\.title) ?? []
         for title in ["Open link", "Refresh", "Turn into link", "Duplicate", "Delete"] { #expect(titles.contains(title), "\(titles)") }
     }
 }

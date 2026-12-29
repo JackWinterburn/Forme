@@ -109,10 +109,16 @@ public final class BlockMedia {
     // MARK: Files
 
     /// Files have arrived, or gone. Shows the ones on screen as they are now.
-    public func filesChanged() { for (view, _) in editor?.view.embedViews.values.map({ $0 }) ?? [] { (view as? FileBlockView)?.check(); (view as? BookmarkBlockView)?.loadPicture() } }
+    public func filesChanged() {
+        guard let view = editor?.view else { return }
+        for (shown, _) in ([view] + view.partTexts).flatMap(\.embedViews.values) {
+            (shown as? FileBlockView)?.check()
+            (shown as? BookmarkBlockView)?.loadPicture()
+        }
+    }
 
     /// Brings one block's view up to date with something that isn't in the block.
-    private func show(_ id: UUID) { (editor?.view.embedViews[id]?.view as? CardView)?.refresh() }
+    private func show(_ id: UUID) { (editor?.text(holding: id)?.embedViews[id]?.view as? CardView)?.refresh() }
 
     // MARK: Playing
 
@@ -142,14 +148,14 @@ protocol BlockPlayer {
 
 extension BlockEditor {
     /// The block with the caret in it.
-    public var caretBlock: UUID { view.info(at: view.selectedRange.location).id }
+    public var caretBlock: UUID { text.info(at: text.selectedRange.location).id }
 
     /// Puts a card for a web page in at the caret, and looks the page up.
     @discardableResult
     public func insertBookmark(_ address: String) -> UUID? {
         guard Bookmark(address).url != nil else { return nil }
         let block = Block.bookmark(Bookmark(address))
-        view.insert([block])
+        text.insert([block])
         media.look(up: block.id)
         return block.id
     }
@@ -159,8 +165,8 @@ extension BlockEditor {
     public func insertFiles(_ files: [AttachedFile], after place: UUID? = nil) {
         let blocks = files.map(Block.file)
         guard !blocks.isEmpty else { return }
-        guard let place, place != caretBlock, let range = view.range(of: place) else { return view.insert(blocks) }
-        view.edit(range, name: "Insert") { here in
+        guard let place, place != caretBlock, let there = text(holding: place), let range = there.range(of: place) else { return text.insert(blocks) }
+        there.edit(range, name: "Insert") { here in
             here = here[0].kind == .paragraph && here[0].text.isEmpty ? blocks : here + blocks
             return nil
         }
@@ -169,7 +175,7 @@ extension BlockEditor {
 
 extension BlockInsert {
     /// Entries for `BlockEditor.inserts`. The last three need `BlockMedia.choose`.
-    public static let bookmark = BlockInsert("Web bookmark", symbol: "bookmark", aliases: ["bookmark", "website", "url", "preview", "embed", "page"]) { $0.view.askForBookmark() }
+    public static let bookmark = BlockInsert("Web bookmark", symbol: "bookmark", aliases: ["bookmark", "website", "url", "preview", "embed", "page"]) { $0.text.askForBookmark() }
     public static let file = BlockInsert("File", symbol: "paperclip", aliases: ["attachment", "attach", "document", "upload"]) { $0.media.choose?(.any) }
     public static let pdf = BlockInsert("PDF", symbol: "doc.richtext", aliases: ["document", "paper"]) { $0.media.choose?(.pdf) }
     public static let recording = BlockInsert("Audio or video", symbol: "play.rectangle", aliases: ["video", "movie", "film", "music", "sound", "recording", "media"]) { $0.media.choose?(.recording) }

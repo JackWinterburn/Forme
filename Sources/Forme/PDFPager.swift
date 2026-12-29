@@ -117,9 +117,11 @@ final class PDFPager: UIView, FileContent {
         page.frame = layout.page(in: content).offsetBy(dx: 0, dy: -top)
         for view in [back, on, label] { view.isHidden = layout.controls == nil }
         if let controls = layout.controls?.offsetBy(dx: 0, dy: -top) {
-            back.frame = CGRect(x: controls.midX - 120, y: controls.minY - 6, width: 44, height: controls.height)
-            on.frame = CGRect(x: controls.midX + 76, y: controls.minY - 6, width: 44, height: controls.height)
-            label.frame = CGRect(x: controls.midX - 76, y: controls.minY - 6, width: 152, height: controls.height)
+            // Close together in a narrow column.
+            let half = min(76, max(controls.width / 2 - 44, 0))
+            back.frame = CGRect(x: controls.midX - half - 44, y: controls.minY - 6, width: 44, height: controls.height)
+            on.frame = CGRect(x: controls.midX + half, y: controls.minY - 6, width: 44, height: controls.height)
+            label.frame = CGRect(x: controls.midX - half, y: controls.minY - 6, width: half * 2, height: controls.height)
             label.adjustsFontSizeToFitWidth = true
         }
         draw()

@@ -146,7 +146,7 @@ final class BookmarkBlockView: CardView {
         return [UIMenu(options: .displayInline, children: [
             action("Open link", "safari") { [weak self] in self?.open() },
             action("Copy link", "doc.on.doc") { [weak editor] in editor?.copyLink(address, title: name) },
-        ] + refresh + [action("Turn into link", "link") { [weak editor] in editor?.view.turnIntoLink(id) }])]
+        ] + refresh + [action("Turn into link", "link") { [weak editor] in editor?.text(holding: id)?.turnIntoLink(id) }])]
     }
 }
 #endif

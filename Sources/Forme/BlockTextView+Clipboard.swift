@@ -24,12 +24,13 @@ extension BlockTextView {
 
     func copy(blocks: [Block]) {
         guard !blocks.isEmpty else { return }
+        let list = BlockTree.flatten(blocks)
         var item: [String: Any] = [UTType.html.identifier: HTML.write(blocks)]
         // Plain words for a single block, Markdown for more, which keeps lists and headings readable anywhere.
         item[UTType.utf8PlainText.identifier] = blocks.count == 1 && blocks[0].kind.isText ? blocks[0].text.plain : Markdown.write(blocks)
-        if let data = try? JSONEncoder().encode(blocks) { item[Self.blocksType] = data }
+        if let data = try? JSONEncoder().encode(list) { item[Self.blocksType] = data }
         // Another document has its own files, so take these along.
-        let (files, places) = carried(blocks)
+        let (files, places) = carried(list)
         if !files.isEmpty, let data = try? JSONEncoder().encode(files) { item[Self.filesType] = data }
         if !places.isEmpty, let data = try? JSONEncoder().encode(places) { item[Self.placesType] = data }
         UIPasteboard.general.setItems([item])
