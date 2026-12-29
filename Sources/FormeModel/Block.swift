@@ -11,6 +11,7 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let heading1 = BlockKind("heading1")
     public static let heading2 = BlockKind("heading2")
     public static let heading3 = BlockKind("heading3")
+    public static let heading4 = BlockKind("heading4")
     public static let bullet = BlockKind("bullet")
     public static let numbered = BlockKind("numbered")
     public static let todo = BlockKind("todo")
@@ -22,12 +23,12 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let table = BlockKind("table")
 
     /// Kinds made of words. Everything else is an embed: one object in the text, drawn by its own view.
-    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .bullet, .numbered, .todo, .quote, .callout, .code]
+    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .quote, .callout, .code]
 
     public var isText: Bool { Self.textKinds.contains(self) }
     public var isHeading: Bool { headingLevel != nil }
     /// 1 for the biggest.
-    public var headingLevel: Int? { self == .heading1 ? 1 : self == .heading2 ? 2 : self == .heading3 ? 3 : nil }
+    public var headingLevel: Int? { self == .heading1 ? 1 : self == .heading2 ? 2 : self == .heading3 ? 3 : self == .heading4 ? 4 : nil }
     public var isList: Bool { self == .bullet || self == .numbered || self == .todo }
     /// Boxes that hold several lines, where Return starts a line instead of a block.
     public var holdsLines: Bool { self == .quote || self == .callout || self == .code }

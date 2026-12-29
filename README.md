@@ -8,8 +8,9 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, three sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
+- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
+- **Page style:** a serif or monospaced font, smaller text and full width, for each document
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Folding:** a heading can hide everything beneath it
@@ -48,6 +49,10 @@ struct Page: View {
 
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 
+**Page style.** `editor.pageStyle` is the document's font, size and width. To start new documents with one, use `document.set(style, by: device)`.
+
+**Counting.** `editor.wordCount` and `editor.selectionWordCount` give words, characters and a rough reading time. They read everything, so ask when a menu opens and not with each change. A SwiftUI menu that reads `editor.revision` counts afresh each time it opens.
+
 **Menu bar.** Call `BlockMenu.install(in: builder)` from your app delegate's `buildMenu(with:)`. Without it the shortcuts still work.
 
 **Export.** `BlockRenderer(document, width: 475) { … }.pdf(title:)` makes a PDF. `Markdown.write` and `HTML.write` take `document.blocks`.
@@ -64,7 +69,7 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⇧⌘X ⇧⌘H ⌘E | Strikethrough, highlight, inline code |
 | ⌘K | Link |
 | ⌥⌘0 | Text |
-| ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings |
+| ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings 1 to 3 |
 | ⌥⌘4 ⌥⌘5 ⌥⌘6 | To-do, bulleted and numbered lists |
 | ⌥⌘7 ⌥⌘8 ⌥⌘9 | Quote, code, callout |
 | Tab ⇧Tab, or ⌘] ⌘[ | Indent, outdent |

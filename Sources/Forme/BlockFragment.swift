@@ -85,7 +85,7 @@ final class BlockFragment: NSTextLayoutFragment {
         case .numbered:
             guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y), let line = writtenLines.first else { return }
             let text = "\(attributes[.number] as? Int ?? 1)." as NSString
-            let digits = UIFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+            let digits = theme.digits(font)
             let look: [NSAttributedString.Key: Any] = [.font: digits, .foregroundColor: theme.text]
             let baseline = point.y + line.typographicBounds.minY + line.glyphOrigin.y
             text.draw(at: CGPoint(x: rect.maxX - 6 - text.size(withAttributes: look).width, y: baseline - digits.ascender), withAttributes: look)

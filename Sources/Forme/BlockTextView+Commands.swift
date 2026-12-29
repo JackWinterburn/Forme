@@ -379,8 +379,7 @@ extension BlockTextView {
     }
 
     @objc func runShortcut(_ sender: UICommand) {
-        guard let index = sender.propertyList as? Int, BlockCommand.shortcuts.indices.contains(index) else { return }
-        editor?.run(BlockCommand.shortcuts[index].command)
+        if let command = BlockCommand.of(sender) { editor?.run(command) }
     }
 
     @objc private func tabPressed() {
@@ -413,8 +412,8 @@ extension BlockTextView {
 
     override func validate(_ command: UICommand) {
         super.validate(command)
-        guard command.action == #selector(runShortcut), let index = command.propertyList as? Int, BlockCommand.shortcuts.indices.contains(index) else { return }
-        switch BlockCommand.shortcuts[index].command {
+        guard command.action == #selector(runShortcut), let action = BlockCommand.of(command) else { return }
+        switch action {
         case .turnInto(let kind): command.state = editor?.state.kind == kind ? .on : .off
         case .style(let style): command.state = editor?.state.styles.contains(style) == true ? .on : .off
         case .toggleDone: command.attributes = editor?.state.kind == .todo ? [] : .disabled
