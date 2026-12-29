@@ -8,6 +8,9 @@ extension BlockTextView {
         let range = editable(selectedRange)
         switch command {
         case .style(let style): toggle(style)
+        case .color(let choice): color(words: choice)
+        case .blockColor(let choice): color(blocks: range, choice)
+        case .lastColor: color(words: ColorChoice.lastUsed ?? .usualFirst)
         case .turnInto(let kind): turn(range, into: kind)
         case .indent: changeIndent(1)
         case .outdent: changeIndent(-1)
@@ -41,15 +44,15 @@ extension BlockTextView {
         let range = editable(selectedRange)
         guard range.length > 0 else {
             let now = stylesAtCaret.styles
-            return choose(now.contains(style) ? now.subtracting([style]) : now.union([style]))
+            return choose(now.contains(style) ? now.subtracting([style]) : now.putting(style))
         }
         let isOn = selectionHas { $0.styles.contains(style) }
         change(words: range, name: BlockCommand.style(style).title) { run in
-            if isOn { run.styles.remove(style) } else { run.styles.insert(style) }
+            if isOn { run.styles.remove(style) } else { run.styles.put(style) }
         }
     }
 
-    private func change(words range: NSRange, name: String, _ change: (inout RichText.Run) -> Void) {
+    func change(words range: NSRange, name: String, _ change: (inout RichText.Run) -> Void) {
         let whole = paragraphs(touching: range), start = range.location - whole.location, end = NSMaxRange(range) - whole.location
         edit(range, name: name) { blocks in
             var position = 0
@@ -80,6 +83,7 @@ extension BlockTextView {
             for index in blocks.indices where blocks[index].kind.isText {
                 blocks[index].kind = kind
                 if kind != .todo { blocks[index].props["done"] = nil }
+                if kind != .callout { blocks[index].props["icon"] = nil }
                 if kind == .code { blocks[index].text = RichText(blocks[index].text.plain) }
             }
             return nil
@@ -317,8 +321,6 @@ extension BlockTextView {
         }
         alert.addAction(finish)
         alert.preferredAction = finish
-        var presenter = window?.rootViewController
-        while let next = presenter?.presentedViewController { presenter = next }
         presenter?.present(alert, animated: true)
     }
 

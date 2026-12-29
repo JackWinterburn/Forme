@@ -113,7 +113,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         return target
     }
 
-    func reveal(_ id: UUID) {
+    func reveal(_ id: UUID, flashing: Bool = false) {
         guard let range = range(of: id), let manager = textLayoutManager else { return }
         if foldedAway.contains(id) { unfold(over: id) }
         selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
@@ -125,6 +125,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         let y = fragment.layoutFragmentFrame.minY + textContainerInset.top - adjustedContentInset.top - 12
         setContentOffset(CGPoint(x: 0, y: min(max(y, top), lowest)), animated: false)
         setNeedsLayout()
+        if flashing { flash(id) }
     }
 }
 #endif

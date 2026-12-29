@@ -89,7 +89,8 @@ public enum Markdown {
     }
 
     /// Each line is written on its own, because styles can't cross a line break in Markdown.
-    static func inline(_ text: RichText) -> String { text.lines.map(line).joined(separator: "\n") }
+    /// It has no colours, so they're left out.
+    static func inline(_ text: RichText) -> String { text.withoutColors.lines.map(line).joined(separator: "\n") }
 
     private static func line(_ text: RichText) -> String {
         var result = ""

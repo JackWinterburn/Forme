@@ -44,7 +44,15 @@ An app from before there were settings leaves them out when it saves.
 
 ## Colours
 
-`BlockColor` is a name, and `BlockTheme` has its shades. On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
+`BlockColor` is a name, with a shade for light and one for dark (`BlockColor.Shades`, which `BlockTheme` turns into colours). On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
+
+`ColorChoice` is one or the other, or the usual. Use `put` to add one to a set of styles: words have one colour and one thing behind them, so a background takes the place of the highlight and the other way round.
+
+`BlockFragment` draws a block's background as a band across the column. Neighbours with the same background are drawn as one. Each says which they are in an attribute, `.joins`, kept up to date with the list numbers, because a paragraph is only drawn again when something about it has changed. Code and callouts fill their own panel instead, and don't join.
+
+HTML has the light shades as inline styles. When reading, only colours that are ours are taken, or every pasted page would bring its own black along. Markdown has no colours, so they're left out.
+
+A callout's `icon` is an emoji, the name of a system symbol, or empty for none. Without the prop it's the lightbulb.
 
 ## Newer documents
 
@@ -70,6 +78,8 @@ BlockEditor(document, device: id, embeds: [BlockKind("board"): BoardEmbed()])
 Keep small details in `block.props`. Anything large, or shared between documents, belongs in its own file, with only its id in `props`: a board whose cards all lived in one block would be merged as one block.
 
 From its view, change the block with `editor.change(id, name: "Move Card") { $0.props[…] = … }`, which can be undone. If what changed is in a file of your own, use `editor.recordUndo` to put it in the same undo history. Return true from `focus` if the view can take the keyboard, and the arrow keys will lead into it.
+
+To put something of your own in the menu beside a block, add a `BlockAction` to `editor.blockActions`. It's given the blocks, with those indented beneath them.
 
 To offer it in the `/` and **+** menus, add a `BlockInsert` to `editor.inserts`. With `typed`, writing something such as `[[` chooses it too.
 

@@ -73,7 +73,7 @@ final class History: UndoManager, @unchecked Sendable {
         guard a.string == b.string else { return false }
         func kept(_ text: NSAttributedString) -> NSAttributedString {
             let result = NSMutableAttributedString(string: text.string)
-            for key in [NSAttributedString.Key.block, .styles, .target, .number, .attachment] {
+            for key in [NSAttributedString.Key.block, .styles, .target, .number, .joins, .attachment] {
                 text.enumerateAttribute(key, in: NSRange(location: 0, length: text.length)) { value, range, _ in
                     if let value { result.addAttribute(key, value: value, range: range) }
                 }
