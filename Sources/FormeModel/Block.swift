@@ -15,6 +15,8 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let bullet = BlockKind("bullet")
     public static let numbered = BlockKind("numbered")
     public static let todo = BlockKind("todo")
+    /// Hides or shows what's indented beneath it.
+    public static let toggle = BlockKind("toggle")
     public static let quote = BlockKind("quote")
     public static let callout = BlockKind("callout")
     public static let code = BlockKind("code")
@@ -25,7 +27,7 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let columns = BlockKind("columns")
 
     /// Kinds made of words. Everything else is an embed: one object in the text, drawn by its own view.
-    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .quote, .callout, .code]
+    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .toggle, .quote, .callout, .code]
 
     public var isText: Bool { Self.textKinds.contains(self) }
     public var isHeading: Bool { headingLevel != nil }

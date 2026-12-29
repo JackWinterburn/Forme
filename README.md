@@ -8,19 +8,21 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers, images, web bookmarks and files
+- **Blocks:** text, four sizes of heading, bulleted, numbered, to-do and toggle lists, quotes, callouts, code, tables, dividers, images, web bookmarks and files
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
 - **Page style:** a serif or monospaced font, smaller text and full width, for each document
 - **Icon and cover:** an emoji and a colour or picture at the top of a document
 - **Template buttons:** press one to add a copy of the blocks it holds
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
+- **Code:** coloured for 18 languages, with a button to copy it
+- **Dates and emoji:** `@friday` or `@3 March`, and `:rocket`
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Columns:** drag a block to the side of another, or choose "2 columns" from the `/` menu. Drag the gap to change the widths. On a narrow screen they go one under another.
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
 - **Bookmarks:** a link as a card, with the page's title, description and picture
 - **Files:** any file, opened with Quick Look. PDFs can be read in place, and audio and video played there.
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
-- **Folding:** a heading can hide everything beneath it
+- **Folding:** a heading or a toggle can hide everything beneath it
 - **Contents:** a table of contents that keeps itself up to date, and the headings beside the document when there's room
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time
@@ -55,7 +57,7 @@ struct Page: View {
 
 **Bookmarks and files.** `editor.media` holds what these need from your app, and `BlockInsert.bookmark`, `.file`, `.pdf` and `.recording` go in `editor.inserts` to offer them. Forme never uses the network: set `lookUp` to fetch a page's details, which is called only when someone makes or refreshes a bookmark. Set `choose` to show a picker, `take` for files dropped or pasted, and `copy` for large ones pasted from another document. Keep the file, describe it with `AttachedFile.reading`, and call `insertFiles`. Call `stop` when the document closes. `state` says whether a file has arrived, and `filesChanged` has it looked at again.
 
-**Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
+**Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds what is folded, and `editor.foldable` everything that can be: the headings, and the toggles. It isn't part of the document; to remember it, save it when `onFold` is called.
 
 **Contents.** With room beside the words, the headings are listed at the edge of the window. Set `floatsContents` to false to leave them out, or the document's own setting `floatingContents` for one document. `insert([Block(.contents)])` puts a table of contents in the text.
 
@@ -95,7 +97,7 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D | Duplicate |
 | ⌘↩ | Mark a to-do as done |
-| ⌥⌘T | Fold or unfold the section |
+| ⌥⌘T | Fold or unfold the section or toggle |
 | ⇧↩ | New line in the same block |
 | Tab, ↩ in a table | Next cell, next row. Both add a row at the end. |
 | ⇧ and an arrow, at the edge of a cell's words | Select several cells |

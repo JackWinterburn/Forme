@@ -145,6 +145,32 @@ struct FindTests {
         #expect(folded.editor.folded.isEmpty)
     }
 
+    @Test func opensToggles() throws {
+        func toggle() -> [Block] { [Block(.toggle, "Toggle"), Block(.toggle, "Inner", indent: 1), Block(.paragraph, "a pear", indent: 2)] }
+        var columns = Block.columns(2), under = Block.columns(2)
+        let first = toggle(), inside = toggle(), last = Block(.toggle, "Around columns")
+        columns.setContents(inside, of: columns.parts[1].id)
+        under.setContents([Block(.paragraph, "a pear")], of: under.parts[1].id)
+        under.indent = 1
+        let typist = Typist(first + [columns, last, under, Block(.paragraph, "after")]), search = typist.view.search
+        typist.window.makeKeyAndVisible()
+        layOut(typist)
+        let toggles = Set((first + inside).filter { $0.kind == .toggle }.map(\.id) + [last.id])
+        typist.editor.folded = toggles
+        layOut(typist)
+        let matches = search.matches("pear", [], .contains)
+        #expect(matches.count == 3, "it finds what's folded away too")
+        for (match, open) in zip(matches, [Set(first.prefix(2).map(\.id)), Set(inside.prefix(2).map(\.id)), [last.id]]) {
+            let before = typist.editor.folded
+            search.willHighlight(foundTextRange: match, document: nil)
+            search.scrollRangeToVisible(match, inDocument: nil)
+            layOut(typist)
+            #expect(before.subtracting(typist.editor.folded) == open, "and opens only what it's in")
+            let text = try #require(typist.editor.text(holding: match.block))
+            #expect(!text.foldedAway.contains(match.block) && text.visibleBlocks().contains { $0.info.id == match.block } && mark(typist, match) != nil)
+        }
+    }
+
     @Test func replacesOneAndAll() throws {
         let (typist, _) = open(), search = typist.view.search, before = words(typist)
         let match = try #require(search.matches("pear", .caseInsensitive, .contains).first { typist.editor.text(holding: $0.block)?.isPart == true })
@@ -177,9 +203,20 @@ struct FindTests {
         return found
     }
 
-    @Test func marksAreDrawnAsTheyChange() async throws {
-        let (typist, _) = open(), search = typist.view.search, matches = search.matches("pear", .caseInsensitive, .contains)
-        for match in matches.prefix(2) {
+    @Test(arguments: [false, true]) func marksAreDrawnAsTheyChange(inCode: Bool) async throws {
+        var typist = open().typist
+        if inCode {
+            // Code that's coloured is drawn another way.
+            func code() -> Block { Block(.code, "let a = 1\n\tlet pear = 2 // pear", props: ["language": .string("swift")]) }
+            var columns = Block.columns(2)
+            columns.setContents([code()], of: columns.parts[0].id)
+            typist = Typist([code(), columns])
+            typist.window.makeKeyAndVisible()
+            layOut(typist)
+        }
+        let search = typist.view.search, matches = search.matches("pear", .caseInsensitive, .contains)
+        #expect(matches.count == (inCode ? 4 : 6))
+        for match in inCode ? matches : Array(matches.prefix(2)) {
             func draw(_ style: UITextSearchFoundTextStyle) async throws -> (pale: Int, bright: Int) {
                 search.decorate(foundTextRange: match, document: nil, usingStyle: style)
                 try await Task.sleep(for: .milliseconds(100))

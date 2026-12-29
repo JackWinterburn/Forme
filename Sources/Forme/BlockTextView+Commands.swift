@@ -32,6 +32,10 @@ extension BlockTextView {
         case .addBlock: addBlock(after: paragraphs(touching: range))
         case .fold: toggleFold()
         case .table: break
+        case .date, .emoji:
+            selectedRange = NSRange(location: NSMaxRange(range), length: 0)
+            if !isFirstResponder { _ = becomeFirstResponder() }
+            if command == .date { openDates(at: selectedRange.location) } else { openEmoji(at: selectedRange.location) }
         case .columns(let count): insertColumns(count)
         case .putBeside: putBeside(family(of: range))
         case .column(let command): runColumns(command)
@@ -88,6 +92,7 @@ extension BlockTextView {
                 blocks[index].kind = kind
                 if kind != .todo { blocks[index].props["done"] = nil }
                 if kind != .callout { blocks[index].props["icon"] = nil }
+                if kind != .code { blocks[index].language = nil }
                 if kind == .code { blocks[index].text = RichText(blocks[index].text.plain) }
             }
             return nil
@@ -133,7 +138,7 @@ extension BlockTextView {
             guard range.location > 0 else { return moveOut(range, up: true) }
             var target = paragraph(at: range.location - 1).location
             while target > 0, foldedAway.contains(info(at: target).id) { target = paragraph(at: target - 1).location }
-            move(range, to: neighbour(of: range, up: true) ?? target)
+            move(range, to: neighbour(of: range, up: true) ?? clearOfToggles(target, moving: range))
         } else {
             guard NSMaxRange(range) < string.length else { return moveOut(range, up: false) }
             // Past the whole of the next block, with whatever is beneath it.
@@ -142,12 +147,13 @@ extension BlockTextView {
     }
 
     /// Moves whole blocks to the start of another, or to the very end.
-    func move(_ range: NSRange, to target: Int) {
+    func move(_ range: NSRange, to target: Int, indenting step: Int = 0) {
         guard target < range.location || target > NSMaxRange(range) else { return }
         let isUp = target < range.location
         let union = isUp ? NSRange(location: target, length: NSMaxRange(range) - target) : NSRange(location: range.location, length: target - range.location)
         let count = BlockText.blocks(in: textStorage.attributedSubstring(from: range)).count
         edit(NSRange(location: union.location, length: union.length - 1 > 0 ? union.length : 0), name: "Move") { blocks in
+            if step != 0 { for index in isUp ? blocks.indices.suffix(count) : blocks.indices.prefix(count) { blocks[index].indent = min(blocks[index].indent + step, Block.maxIndent) } }
             if isUp {
                 let moved = Array(blocks.suffix(count))
                 blocks.removeLast(count)
@@ -193,8 +199,10 @@ extension BlockTextView {
         if last.kind == .paragraph, paragraph(at: NSMaxRange(range) - 1).length == 1 {
             selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         } else {
-            edit(paragraph(at: NSMaxRange(range) - 1)) { blocks in
-                blocks.append(Block(indent: last.indent))
+            // Among what's in an open toggle, and after all of what's in a folded one.
+            let start = paragraph(at: NSMaxRange(range) - 1).location, isShut = isShut(last, at: start)
+            edit(isShut ? unit(at: start) : paragraph(at: start)) { blocks in
+                blocks.append(Block(indent: last.kind == .toggle && !isShut ? min(last.indent + 1, Block.maxIndent) : last.indent))
                 return Selection(blocks[blocks.count - 1].id, 0)
             }
         }
@@ -207,6 +215,7 @@ extension BlockTextView {
         let new = fitting(new)
         guard !new.isEmpty else { return }
         history.group("Insert") {
+            loosenDates(cutBy: editable(selectedRange))
             if selectedRange.length > 0 { deleteSelection() }
             put(new)
         }
@@ -216,6 +225,9 @@ extension BlockTextView {
         let caret = editable(selectedRange).location, offset = caret - paragraph(at: caret).location
         let taken = Set(BlockTree.flatten(root.blocks).map(\.id))
         var new = new.map { $0.renewed(where: taken.contains) }
+        // Among what's in a toggle they become part of it, or they would cut it in two.
+        let further = leastIndent(at: caret) - (new.map(\.indent).min() ?? 0)
+        if further > 0 { for index in new.indices { new[index].indent = min(new[index].indent + further, Block.maxIndent) } }
         let end = NSMaxRange(paragraph(at: caret)), next = end < string.length ? info(at: end) : nil
         edit(paragraph(at: caret)) { blocks in
             let here = blocks[0]
@@ -361,7 +373,7 @@ extension BlockTextView {
     }
 
     @objc func tapped(_ tap: UITapGestureRecognizer) {
-        if let url = link(at: tap.location(in: self)) { editor?.onOpenLink(url) }
+        if let date = date(at: tap.location(in: self)) { chooseDate(at: date.range.location) } else if let url = link(at: tap.location(in: self)) { editor?.onOpenLink(url) }
     }
 
     // MARK: Keyboard
@@ -376,7 +388,7 @@ extension BlockTextView {
             key("\t", [], #selector(tabPressed)), key("\t", .shift, #selector(shiftTabPressed)),
             key("\r", .shift, #selector(breakLine)), key(UIKeyCommand.inputEscape, [], #selector(escapePressed)),
         ]
-        if slash != nil {
+        if isPicking {
             commands += [key(UIKeyCommand.inputUpArrow, [], #selector(menuUp)), key(UIKeyCommand.inputDownArrow, [], #selector(menuDown))]
         }
         commands += edgeKeys.map { edge in
@@ -397,22 +409,22 @@ extension BlockTextView {
 
     @objc private func tabPressed() {
         let info = info(at: selectedRange.location)
-        if slash == nil, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true, info.kind != .image || info.props["caption"] != nil {
+        if !isPicking, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true, info.kind != .image || info.props["caption"] != nil {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: info.id) }
             return
         }
         indentOrPick()
     }
 
-    private func indentOrPick() { if slash != nil { slash?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
+    private func indentOrPick() { if isPicking { picking?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
-    @objc private func escapePressed() { if slash != nil { closeSlash() } else { run(.selectBlock) } }
+    @objc private func escapePressed() { if isPicking { closeSlash() } else { run(.selectBlock) } }
     @objc private func edgeUp() { goPastEdge(.up) }
     @objc private func edgeDown() { goPastEdge(.down) }
     @objc private func edgeLeft() { goPastEdge(.left) }
     @objc private func edgeRight() { goPastEdge(.right) }
-    @objc private func menuUp() { slash?.menu.step(-1) }
-    @objc private func menuDown() { slash?.menu.step(1) }
+    @objc private func menuUp() { picking?.menu.step(-1) }
+    @objc private func menuDown() { picking?.menu.step(1) }
 
     override func toggleBoldface(_ sender: Any?) { editor?.run(.style(.bold)) }
     override func toggleItalics(_ sender: Any?) { editor?.run(.style(.italic)) }
@@ -438,38 +450,69 @@ extension BlockTextView {
         }
     }
 
-    // MARK: Slash menu
+    // MARK: Menus at the caret
 
-    /// Opens, narrows or closes the slash menu to match what's been typed.
+    /// Whether one is open that the arrows, Return and Esc are for.
+    var isPicking: Bool { picking?.menu.isOffering == true }
+
+    /// Opens, narrows or closes the slash menu, or one like it, to match what's been typed.
     func followSlash() {
-        if let start = slashTyped {
-            slashTyped = nil
-            if start < string.length, string.character(at: start) == 47, selectedRange.location == start + 1 { openSlash(at: start, typed: true) }
+        if let (start, trigger) = triggerTyped {
+            triggerTyped = nil
+            guard start < string.length, string.substring(with: NSRange(location: start, length: 1)) == trigger, selectedRange.location == start + 1 else { return }
+            switch trigger {
+            case "@": openDates(at: start, trigger: trigger)
+            case ":": openEmoji(at: start, trigger: trigger)
+            default: openSlash(at: start, typed: true)
+            }
             return
         }
-        guard let slash else { return }
-        let caret = selectedRange.location, from = slash.start + (slash.menu.wasTyped ? 1 : 0)
-        guard selectedRange.length == 0, caret >= from, !slash.menu.wasTyped || (slash.start < string.length && string.character(at: slash.start) == 47),
-              paragraph(at: caret).location == paragraph(at: slash.start).location else { return closeSlash() }
-        let typed = string.substring(with: NSRange(location: from, length: caret - from))
-        if !slash.menu.filter(typed) { closeSlash() }
+        guard let (start, menu) = picking else { return }
+        let caret = selectedRange.location, from = start + (menu.trigger as NSString).length
+        guard selectedRange.length == 0, caret >= from, from <= string.length, string.substring(with: NSRange(location: start, length: from - start)) == menu.trigger,
+              paragraph(at: caret).location == paragraph(at: start).location else { return closeSlash() }
+        if !menu.filter(string.substring(with: NSRange(location: from, length: caret - from))) { closeSlash() }
     }
 
     func openSlash(at start: Int, typed: Bool) {
+        open(SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }, at: start)
+    }
+
+    func openEmoji(at start: Int, trigger: String = "") {
+        open(EmojiMenu(trigger: trigger, theme: theme) { [weak self] match in
+            guard let self else { return }
+            replaceTyped(with: RichText([.init(match.emoji, stylesAtCaret.styles)]), name: "Emoji")
+        }, at: start)
+    }
+
+    func open(_ menu: PickMenu, at start: Int) {
         closeSlash()
         guard let host else { return }
         layoutIfNeeded()
-        let menu = SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }
-        slash = (start, menu)
+        picking = (start, menu)
         host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument), in: self)
         setNeedsLayout()
     }
 
+    /// Closes whichever is open.
     func closeSlash() {
-        guard let menu = slash?.menu else { return }
-        slash = nil
+        guard let menu = picking?.menu else { return }
+        picking = nil
         menu.removeFromSuperview()
         setNeedsLayout()
+    }
+
+    /// Puts words in place of what was typed to find them.
+    func replaceTyped(with text: RichText, name: String) {
+        guard let start = picking?.start else { return }
+        closeSlash()
+        let info = info(at: start), offset = start - paragraph(at: start).location, length = max(editable(selectedRange).location - start, 0)
+        guard info.kind.isText else { return insert([Block(.paragraph, text)]) }
+        let text = info.kind == .code ? RichText(text.plain) : text
+        edit(NSRange(location: start, length: length), name: name) { blocks in
+            blocks[0].text = blocks[0].text.replacing(offset..<(offset + length), with: text)
+            return Selection(blocks[0].id, offset + text.length)
+        }
     }
 
     /// Takes away what was typed to find the command, then runs it.
@@ -498,6 +541,8 @@ extension BlockTextView: UIGestureRecognizerDelegate {
         if !isPart, recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
+        // A date opens its calendar while writing too, as there's little to change in it by hand.
+        if date(at: recognizer.location(in: self)) != nil { return true }
         return (!isFirstResponder || recognizer.modifierFlags.contains(.command)) && link(at: recognizer.location(in: self)) != nil
     }
 
