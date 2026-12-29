@@ -41,6 +41,7 @@ extension BlockTextView {
         guard let range = range(of: id), let manager = textLayoutManager, let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: range.length), let whole = NSTextRange(location: start, end: end) else { return }
         manager.invalidateLayout(for: whole)
+        isUnmeasured = true
         manager.textViewportLayoutController.layoutViewport()
         embedViews[id]?.view.setNeedsLayout()
         setNeedsLayout()
@@ -124,9 +125,9 @@ extension BlockTextView {
         guard isPart else { return scrollRangeToVisible(selectedRange) }
         guard let end = selectedTextRange?.end, window != nil else { return }
         root.layoutIfNeeded()
-        let caret = caretRect(for: end)
+        let caret = spot(of: end)
         guard caret.minY.isFinite, caret.height.isFinite else { return }
-        root.scrollRectToVisible(convert(caret, to: root).insetBy(dx: 0, dy: -12), animated: false)
+        root.show(convert(caret, to: root).insetBy(dx: 0, dy: -12))
     }
 
     // MARK: Commands
@@ -252,8 +253,8 @@ extension BlockTextView {
         let here = isContainer(location), above = isPart ? paragraph.location == 0 : here || isContainer(paragraph.location - 1)
         let below = isPart ? NSMaxRange(paragraph) == string.length : here || isContainer(NSMaxRange(paragraph))
         guard above || below else { return [] }
-        let caret = caretRect(for: start)
-        func edge(_ location: Int) -> CGRect { position(from: beginningOfDocument, offset: location).map(caretRect) ?? caret }
+        let caret = spot(of: start)
+        func edge(_ location: Int) -> CGRect { position(from: beginningOfDocument, offset: location).map(spot) ?? caret }
         if above, isEmbed || caret.midY <= edge(paragraph.location).maxY { result.append((UIKeyCommand.inputUpArrow, .up)) }
         if below, isEmbed || caret.midY >= edge(NSMaxRange(paragraph) - 1).minY { result.append((UIKeyCommand.inputDownArrow, .down)) }
         if above, location == paragraph.location { result.append((UIKeyCommand.inputLeftArrow, .left)) }
@@ -262,7 +263,7 @@ extension BlockTextView {
     }
 
     func goPastEdge(_ direction: PartsView.Direction) {
-        let x = caretRect(for: selectedTextRange?.start ?? beginningOfDocument).minX - textContainerInset.left
+        let x = spot(of: selectedTextRange?.start ?? beginningOfDocument).minX - textContainerInset.left
         let isVertical = direction == .up || direction == .down, up = direction == .up || direction == .left
         if let container { return container.leave(self, direction, x: isVertical ? x : nil) }
         let paragraph = paragraph(at: selectedRange.location), here = info(at: selectedRange.location)

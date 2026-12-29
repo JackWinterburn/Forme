@@ -144,12 +144,15 @@ struct ImageTests {
         view.choose()
         _ = self.view(typist)
         #expect(view.isChosen && !view.grips[0].isHidden && typist.view.isFirstResponder)
+        func caret() throws -> CGFloat { try typist.view.caretRect(for: #require(typist.view.selectedTextRange).end).height }
+        #expect(try caret() == 0, "its frame shows it's chosen")
         // The page beside a narrow image is still the page.
         #expect(typist.view.embed(at: CGPoint(x: view.frame.minX + 20, y: view.frame.midY)) === view)
         #expect(typist.view.embed(at: CGPoint(x: view.frame.maxX - 20, y: view.frame.midY)) == nil)
         typist.caret(0, 0)
         _ = self.view(typist)
         #expect(!view.isChosen && view.grips[0].isHidden)
+        #expect(try caret() > 10)
         // What everything else does to a block, it does to this one, caption and all.
         typist.editor.change(block.id) { $0.caption = "c"; $0.imageAlignment = .right }
         view.choose()

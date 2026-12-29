@@ -152,7 +152,7 @@ extension BlockTextView {
             layoutIfNeeded()
             let block = info(at: range.location), start = position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument
             let rects = position(from: start, offset: range.length).flatMap { self.textRange(from: start, to: $0) }.map { self.selectionRects(for: $0).map(\.rect).filter { !$0.isEmpty } } ?? []
-            let rect = embedViews[block.id].map(\.view.frame) ?? rects.first ?? caretRect(for: start)
+            let rect = embedViews[block.id].map(\.view.frame) ?? rects.first ?? spot(of: start)
             editor.open(from: presenter, over: self, at: rect)
         }
     }

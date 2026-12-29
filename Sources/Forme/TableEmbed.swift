@@ -70,10 +70,12 @@ struct TableLayout {
         var widths = Self.automatic(natural, width: width)
         if table.widths.contains(where: { $0 != nil }) {
             let scale = Self.scale(theme), given = table.widths.map { $0.map { CGFloat($0) * scale } }, open = given.indices.filter { given[$0] == nil }
-            for (column, width) in given.enumerated() { if let width { widths[column] = width } }
-            // The rest share what's left.
-            let room = width - given.compactMap(\.self).reduce(0, +)
-            for (column, width) in zip(open, Self.automatic(open.map { natural[$0] }, width: room)) { widths[column] = width }
+            let taken = given.compactMap(\.self).reduce(0, +), needed = open.map { natural[$0] }
+            // The rest share what's left. Fitted, the given widths are only shares, and make way for the others' words.
+            let room = table.fitsWidth ? max(width - taken, min(needed.reduce(0, +), width * CGFloat(open.count) / CGFloat(given.count))) : width - taken
+            let share = table.fitsWidth ? (width - room) / taken : 1
+            for (column, width) in given.enumerated() { if let width { widths[column] = width * share } }
+            for (column, width) in zip(open, Self.automatic(needed, width: room)) { widths[column] = width }
         }
         if table.fitsWidth {
             let total = widths.reduce(0, +)
@@ -189,6 +191,8 @@ final class TableBlockView: UIView, EmbedOptions {
     let frameOfChosen = ChosenCells()
     /// Where a mouse or trackpad last was, in the table's own coordinates. Nil until there's been one.
     var pointer: CGPoint?
+    /// The cell that a pointer’s drag began in.
+    weak var draggedFrom: TableCell?
 
     init(_ block: Block, _ editor: BlockEditor) {
         self.editor = editor
@@ -479,7 +483,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
         superview.flatMap { $0 as? UIScrollView }?.scrollRectToVisible(frame, animated: false)
         guard let view = view?.root, let start = selectedTextRange?.end else { return }
         let caret = caretRect(for: start)
-        if caret.minY.isFinite { view.scrollRectToVisible(convert(caret.insetBy(dx: 0, dy: -12), to: view), animated: false) }
+        if caret.minY.isFinite { view.show(convert(caret.insetBy(dx: 0, dy: -12), to: view)) }
     }
 
     // MARK: Commands

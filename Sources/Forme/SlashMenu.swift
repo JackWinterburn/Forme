@@ -24,7 +24,9 @@ final class SlashMenu: PickMenu {
         let next = typed.isEmpty ? everything : everything.filter { command in
             command.title.lowercased().contains(typed) || command.aliases.contains { $0.hasPrefix(typed) }
         }
-        let shown = Self.colors(typed, among: next)
+        // What's called that comes before what might also be meant.
+        func isCalled(_ command: BlockCommand) -> Bool { command.title.lowercased().split(separator: " ").contains { $0.hasPrefix(typed) } }
+        let shown = Self.colors(typed, among: typed.isEmpty ? next : next.filter(isCalled) + next.filter { !isCalled($0) })
         guard !shown.isEmpty, !typed.hasPrefix(" ") else { return false }
         if shown != self.shown {
             self.shown = shown

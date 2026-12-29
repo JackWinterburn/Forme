@@ -306,6 +306,9 @@ public final class BlockEditor {
     /// Reads Markdown in at the caret.
     public func insert(markdown: String) { text.insert(markdown: markdown) }
 
+    /// Opens the find bar, as ⌘F does.
+    public func find() { view.findInteraction?.presentFindNavigator(showingReplace: false) }
+
     /// Puts the caret back where it was, in the text or in a table.
     public func focus() { _ = (view.lastField ?? text).becomeFirstResponder() }
     public func endEditing() {

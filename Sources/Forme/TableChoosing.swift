@@ -156,13 +156,14 @@ extension TableBlockView: UIGestureRecognizerDelegate {
     }
 
     @objc private func draggedAcross(_ pan: UIPanGestureRecognizer) {
-        guard pan.state == .changed, let focused = cellWithCaret else { return }
-        let start = table.area(focused.row, focused.column), point = pan.location(in: scroll)
+        guard pan.state == .changed, let first = draggedFrom else { return }
+        let start = table.area(first.row, first.column), point = pan.location(in: scroll)
         // Until it leaves the cell, it's selecting words.
         if chosen == nil {
             guard !layout.frame(start).contains(point) else { return }
-            for recognizer in focused.gestureRecognizers ?? [] where recognizer.isEnabled { recognizer.isEnabled = false; recognizer.isEnabled = true }
-            focused.selectedRange = NSRange(location: NSMaxRange(focused.selectedRange), length: 0)
+            if cellWithCaret !== first { first.becomeFirstResponder() }
+            for recognizer in first.gestureRecognizers ?? [] where recognizer.isEnabled { recognizer.isEnabled = false; recognizer.isEnabled = true }
+            first.selectedRange = NSRange(location: NSMaxRange(first.selectedRange), length: 0)
         }
         choose(from: start, to: point)
     }
@@ -172,10 +173,13 @@ extension TableBlockView: UIGestureRecognizerDelegate {
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        // From within the words with the caret. Anywhere else, such as a column's edge, a drag is something else's.
+        // From within a cell. Anywhere else, such as a column's edge, a drag is something else's.
         guard let pan = recognizer as? UIPanGestureRecognizer, pan.view === self else { return super.gestureRecognizerShouldBegin(recognizer) }
         let start = pan.location(in: self), moved = pan.translation(in: self)
-        return cellWithCaret.map { hitTest(CGPoint(x: start.x - moved.x, y: start.y - moved.y), with: nil)?.isDescendant(of: $0) == true } ?? false
+        var view = hitTest(CGPoint(x: start.x - moved.x, y: start.y - moved.y), with: nil)
+        while let above = view, !(above is TableCell), above !== self { view = above.superview }
+        draggedFrom = view as? TableCell
+        return draggedFrom != nil
     }
 
     // MARK: Options
@@ -358,10 +362,10 @@ final class ColumnEdge: UIView, UIPointerInteractionDelegate, UIGestureRecognize
             guard var now = block.table, start.indices.contains(column), now.columnCount == start.count else { return }
             var width = max(start[column] + distance, 40 * scale)
             if now.fitsWidth, column + 1 < start.count {
-                // What this one gains, the next one gives. The rest are written as they are, or they'd be shared out afresh.
+                // What this one gains, the next one gives. All are written, so they keep their shares when the words or the page change size.
                 let both = start[column] + start[column + 1]
                 width = min(width, both - min(40 * scale, both / 2))
-                for (other, wide) in start.enumerated() where now.widths[other] != nil { now.setWidth(Double(wide / scale), column: other) }
+                for (other, wide) in start.enumerated() { now.setWidth(Double(wide / scale), column: other) }
                 now.setWidth(Double((both - width) / scale), column: column + 1)
             }
             now.setWidth(Double(width / scale), column: column)

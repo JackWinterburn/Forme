@@ -174,7 +174,7 @@ final class DocumentSearch: NSObject, UITextSearching {
         root.layoutIfNeeded()
         guard let start = text.position(from: text.beginningOfDocument, offset: words.location) else { return }
         let caret = text.caretRect(for: start)
-        if caret.minY.isFinite { root.scrollRectToVisible(text.convert(caret, to: root).insetBy(dx: 0, dy: -60), animated: false) }
+        if caret.minY.isFinite { root.show(text.convert(caret, to: root).insetBy(dx: 0, dy: -60)) }
     }
 
     func begin() {

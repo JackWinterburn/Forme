@@ -133,6 +133,7 @@ extension BlockTextView {
         // The system sees to it when all of it is out of sight, and then it isn't among these.
         let old = visibleBlocks().first { $0.info.id == id }.map { frame(of: $0.fragment).offsetBy(dx: 0, dy: -contentOffset.y) }
         manager.invalidateLayout(for: place)
+        isUnmeasured = true
         guard let old, old.minY < contentInset.top else { return }
         manager.ensureLayout(for: place)
         guard let fragment = manager.textLayoutFragment(for: start) as? BlockFragment else { return }

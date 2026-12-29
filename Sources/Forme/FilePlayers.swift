@@ -25,11 +25,26 @@ private enum Sound {
     static func end() { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
 }
 
+/// Says a time. The system's own slider goes back to saying a fraction whenever it moves.
+private final class TimeSlider: UISlider {
+    var spoken = ""
+    override var accessibilityValue: String? { get { spoken } set {} }
+}
+
+/// Keeps the player's wishes to itself. It wants the clock and battery at the top of the screen gone, for the whole app and
+/// for as long as it's there, even when it isn't filling the screen.
+private final class VideoHolder: UIViewController {
+    override var childForStatusBarHidden: UIViewController? { nil }
+    override var childForStatusBarStyle: UIViewController? { nil }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { nil }
+    override var prefersStatusBarHidden: Bool { false }
+}
+
 /// Plays a sound with a button and a slider on one line. The system's own player is made for video, and needs far more room.
 final class AudioPlayerView: UIView, FileContent, BlockPlayer {
     private let url: URL, name: String
     private weak var editor: BlockEditor?
-    private let button = UIButton(type: .custom), slider = UISlider(), time = UILabel()
+    private let button = UIButton(type: .custom), slider = TimeSlider(), time = UILabel()
     private var length: Double
     private(set) var player: AVPlayer?
     private var ticks: Any?
@@ -44,6 +59,8 @@ final class AudioPlayerView: UIView, FileContent, BlockPlayer {
         button.tintColor = editor.theme.accent
         button.isPointerInteractionEnabled = true
         button.addAction(UIAction { [weak self] _ in self?.toggle() }, for: .touchUpInside)
+        // A Mac’s own slider can’t be coloured, and stops the app if it’s asked to be.
+        slider.preferredBehavioralStyle = .pad
         slider.minimumTrackTintColor = editor.theme.accent
         slider.accessibilityLabel = "Position"
         slider.addAction(UIAction { [weak self] _ in self?.scrubbed() }, for: .valueChanged)
@@ -68,7 +85,7 @@ final class AudioPlayerView: UIView, FileContent, BlockPlayer {
     private func tick(_ seconds: Double) {
         if !slider.isTracking { slider.value = length > 0 ? Float(seconds / length) : 0 }
         time.text = "\(PlayTime.text(seconds)) / \(PlayTime.text(length))"
-        slider.accessibilityValue = "\(PlayTime.text(seconds)) of \(PlayTime.text(length))"
+        slider.spoken = "\(PlayTime.text(seconds)) of \(PlayTime.text(length))"
         setNeedsLayout()
     }
 
@@ -155,6 +172,7 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
     private weak var editor: BlockEditor?
     private let poster = UIImageView(), button = UIButton(type: .custom)
     private(set) var controller: AVPlayerViewController?
+    private var holder: UIViewController?
     /// Filling the screen takes this view out of its window, which mustn't count as closing the document.
     private var isFullScreen = false
     private var watch: NSKeyValueObservation?
@@ -191,12 +209,17 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
         // Playing ends with the document, so it can't go off into a window of its own.
         new.allowsPictureInPicturePlayback = false
         new.updatesNowPlayingInfoCenter = false
-        new.view.frame = bounds
-        controller = new
+        let holder = VideoHolder()
+        holder.view.frame = bounds
+        new.view.frame = holder.view.bounds
+        (controller, self.holder) = (new, holder)
         let parent = sequence(first: self as UIResponder, next: \.next).first { $0 is UIViewController } as? UIViewController
-        parent?.addChild(new)
-        addSubview(new.view)
-        if let parent { new.didMove(toParent: parent) }
+        parent?.addChild(holder)
+        addSubview(holder.view)
+        holder.addChild(new)
+        holder.view.addSubview(new.view)
+        new.didMove(toParent: holder)
+        if let parent { holder.didMove(toParent: parent) }
         button.isHidden = true
         watch = item.observe(\.status) { [weak self] item, _ in
             guard item.status == .failed else { return }
@@ -222,9 +245,12 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
         if isFullScreen { old.dismiss(animated: false) }
         (controller, watch, isFullScreen) = (nil, nil, false)
         old.player = nil
-        if old.parent != nil { old.willMove(toParent: nil) }
-        old.view.removeFromSuperview()
-        old.removeFromParent()
+        for controller in [old, holder].compactMap(\.self) where controller.parent != nil || controller === holder {
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+        }
+        holder = nil
         button.isHidden = false
     }
 
@@ -238,6 +264,7 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
         poster.frame = bounds
         button.bounds.size = CGSize(width: 88, height: 88)
         button.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        holder?.view.frame = bounds
         if !isFullScreen { controller?.view.frame = bounds }
     }
 

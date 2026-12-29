@@ -41,6 +41,12 @@ struct TableCellTests {
             let layout = TableLayout.of(table, width: width, theme)
             #expect(abs(layout.size.width - width) < 0.01 && abs(layout.widths[1] - width / 2) < 0.01)
         }
+        // Wide columns don't squeeze the others until their words break.
+        var some = named(2, 4)
+        some.fitsWidth = true
+        some.setWidth(600, column: 3)
+        let shared = TableLayout.of(some, width: 700, theme)
+        #expect(shared.widths[0] >= 56 && abs(shared.size.width - 700) < 0.01)
         var many = BlockTable([Array(repeating: "several words here to see", count: 8)])
         many.fitsWidth = true
         #expect(abs(TableLayout.of(many, width: 400, theme).size.width - 400) < 0.01)
@@ -139,7 +145,7 @@ struct TableCellTests {
         edge.begin(); edge.move(by: 60); edge.end(keeping: true)
         typist.view.layoutIfNeeded(); view.layoutIfNeeded()
         let after = view.layout.widths
-        #expect(abs(after[0] - before[0] - 60) < 2 && abs(after[1] - before[1] + 60) < 2 && abs(after[2] - before[2]) < 2 && table(typist).widths[2] == nil)
+        #expect(abs(after[0] - before[0] - 60) < 2 && abs(after[1] - before[1] + 60) < 2 && abs(after[2] - before[2]) < 2 && table(typist).widths[2] != nil)
         edge.begin(); edge.move(by: -5000); edge.end(keeping: false)
         #expect(view.edges[2].isHidden)
         typist.check()

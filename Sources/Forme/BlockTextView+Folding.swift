@@ -45,6 +45,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         if let id = container?.block.id { root.remeasure(container: id) }
         guard let manager = textLayoutManager else { return }
         manager.invalidateLayout(for: manager.documentRange)
+        isUnmeasured = true
         manager.textViewportLayoutController.layoutViewport()
         setNeedsLayout()
     }
