@@ -81,7 +81,7 @@ extension BlockTextView {
 
     /// All that the outline takes from a container.
     private func listed(_ info: BlockInfo) -> [BlockHeading] {
-        info.contents.flatMap { block in
+        info.contents.filter { $0.kind.isHeading || format.outlineReaders.contains($0.kind) }.flatMap { block in
             format.outlineReaders.contains(block.kind) ? [BlockHeading(id: block.id, level: -block.indent, title: block.kind.rawValue)] : [block].listedHeadings
         }
     }

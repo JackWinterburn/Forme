@@ -140,7 +140,7 @@ Columns are a *container*: a block with named parts that each hold blocks.
 - The main text passes changes made any other way, such as undo or merging, down through `PartsView.show`.
 - `BlockEditor.text` is the text with the caret, and commands act on it. `editor.view` is always the main text.
 - To move blocks between texts, use `BlockTextView.rearrange` with the functions in `BlockTree`. It's one step to undo, and the caret stays with its words.
-- `PartHeights` works out how tall a part is without a view, and remembers each block. PDFs lay parts out again with a `BlockRenderer` for each.
+- `PartHeights` works out how tall a part is without a view, and remembers each block. Copies of a container share one `HeldBlocks`, so comparing and measuring them for each letter typed takes little time. PDFs lay parts out again with a `BlockRenderer` for each.
 
 Containers don't go inside one another. Whatever puts one there gets its blocks one after the other instead.
 
@@ -214,8 +214,12 @@ A date is ordinary words with a `TextStyle`, `.date(_)`, that holds the day: `da
 
 Changing the words by hand makes them ordinary words again, as they may no longer say what the style does. HTML has `<time datetime>`, and Markdown only the words.
 
+## Finding
+
+The system's find bar only looks through one text view, so `BlockTextView` gives it a session for `DocumentSearch` instead. That looks through the blocks, in the order they're read, and says where words are by block. So it finds those in a container that's too far off to have a view yet. `showParts(of:)` makes the view when the find bar gets there. Replacing changes the blocks, and **Replace All** is one step to undo.
+
 ## Limits
 
-- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside tables, captions or equations on a line of their own.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - `@` and `:` don't offer dates and emoji in a table's cells.

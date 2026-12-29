@@ -22,7 +22,10 @@ struct BlockInfo: Hashable {
     /// An embed's words, such as an image's description. They aren't part of the text.
     var caption: RichText?
     /// The blocks in a container.
-    var contents: [Block] = []
+    var contents: [Block] { holder?.contents ?? [] }
+    /// Has nothing but the contents. They're in a block so that every copy shares them.
+    private var holder: Block?
+    private static let nobody = UUID()
 
     init(_ block: Block) {
         id = block.id
@@ -30,14 +33,31 @@ struct BlockInfo: Hashable {
         indent = block.indent
         props = block.props
         caption = block.kind.isText ? nil : block.text
-        contents = block.contents.map { block in
-            var block = block
-            block.version = Version()
-            return block
+        guard !block.contents.isEmpty else { return }
+        var held = block
+        if block.contents.contains(where: { $0.version != Version() }) {
+            held = Block(kind, contents: block.contents.map { block in
+                var block = block
+                block.version = Version()
+                return block
+            })
         }
+        (held.id, held.text, held.indent, held.props, held.version) = (Self.nobody, RichText(), 0, [:], Version())
+        holder = held
     }
 
-    func block(_ text: RichText) -> Block { Block(id: id, kind, caption ?? text, indent: indent, props: props, contents: contents) }
+    func block(_ text: RichText) -> Block {
+        guard var block = holder else { return Block(id: id, kind, caption ?? text, indent: indent, props: props) }
+        (block.id, block.kind, block.text, block.indent, block.props) = (id, kind, caption ?? text, indent, props)
+        return block
+    }
+
+    /// The text system asks for this over and over, and a container can hold hundreds of blocks.
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(kind)
+        hasher.combine(indent)
+    }
 }
 
 /// Turns blocks into one text and back.

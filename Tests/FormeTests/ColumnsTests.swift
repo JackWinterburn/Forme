@@ -534,7 +534,7 @@ struct ColumnsTests {
         typist.caret(700, 4)
         let outside = clock.measure { for _ in 0..<10 { typist.type("a"); layOut(typist) } }
         print("TIMING ten letters in a long column \(inside), in the main text \(outside)")
-        #expect(inside < .seconds(2) && outside < .seconds(1.5))
+        #expect(inside < .seconds(1) && outside < .seconds(1.5))
     }
 
     // MARK: Together with the rest
