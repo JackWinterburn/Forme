@@ -3,7 +3,7 @@ import Foundation
 extension HTML {
     /// `inline` writes a cell's words.
     static func table(_ table: BlockTable, inline: (RichText) -> String) -> String {
-        var result = table.fitsWidth ? "<table style=\"width:100%\">" : "<table>"
+        var result = "<table\(table.hasHeader ? " data-header=\"true\"" : "")\(table.hasHeaderColumn ? " data-header-column=\"true\"" : "")\(table.fitsWidth ? " style=\"width:100%\"" : "")>"
         if table.widths.contains(where: { $0 != nil }) {
             result += "<colgroup>" + table.widths.map { $0.map { "<col style=\"width:\(Int($0))px\">" } ?? "<col>" }.joined() + "</colgroup>"
         }
@@ -60,11 +60,16 @@ extension HTML {
         private var isHead: [[Bool]] = []
         private var merges: [BlockTable.Area] = []
         private var colors: [(area: BlockTable.Area, color: BlockColor?, background: BlockColor?)] = []
+        private let header: Bool?, headerColumn: Bool?
         /// How far down a cell from an earlier row reaches into each column.
         private var taken: [Int: Int] = [:]
         private var written: Set<Int> = []
 
-        init(depth: Int) { self.depth = depth }
+        init(depth: Int, attributes: [String: String] = [:]) {
+            self.depth = depth
+            header = attributes["data-header"].map { $0 == "true" }
+            headerColumn = attributes["data-header-column"].map { $0 == "true" }
+        }
 
         mutating func startRow() {
             rows.append([])
@@ -101,8 +106,8 @@ extension HTML {
             guard rows.contains(where: { $0.count > 1 }) else { return rows.flatMap(\.self).filter { !$0.isEmpty }.map { Block(.paragraph, $0) } }
             let kept = isHead.enumerated().filter { written.contains($0.offset) }.map(\.element)
             var table = BlockTable(rows, hasHeader: false)
-            table.hasHeaderColumn = kept.count > 1 && kept.allSatisfy { $0.first == true }
-            table.hasHeader = table.hasHeaderColumn ? kept[0].allSatisfy(\.self) : kept[0].contains(true)
+            table.hasHeaderColumn = headerColumn ?? (kept.count > 1 && kept.allSatisfy { $0.first == true })
+            table.hasHeader = header ?? (table.hasHeaderColumn ? kept[0].allSatisfy(\.self) : kept[0].contains(true))
             for (area, color, background) in colors {
                 if let color { table.setColor(color, area) }
                 if let background { table.setBackground(background, area) }

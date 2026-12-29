@@ -156,7 +156,7 @@ public enum HTML {
                 return
             case "table":
                 finish()
-                if table == nil { table = TableReader(depth: stack.count) }
+                if table == nil { table = TableReader(depth: stack.count, attributes: tag.attributes) }
             case "tr" where isOwnTable:
                 finish()
                 table?.startRow()
