@@ -235,6 +235,7 @@ struct SyncedTests {
         var log: [String] = []
         for _ in 0..<70 {
             pair.layOut()
+            for editor in pair.editors { editor.checkHeights("\(log.suffix(6))") }
             let index = isAlone ? 0 : Int.random(in: 0..<2, using: &random), editor = pair.editors[index], main = editor.view!
             let texts = [main] + main.partTexts, text = texts.randomElement(using: &random)!
             _ = text.becomeFirstResponder()

@@ -18,9 +18,17 @@ final class BlockFragment: NSTextLayoutFragment {
 
     var info: BlockInfo? { attributes[.block] as? BlockInfo }
 
-    /// The lines with words on. After the last newline of all the system adds one more, empty.
+    /// The lines with words on. After the last newline of all the system adds one more: empty, or the last line again with no width
+    /// if the paragraph has several, before or after the real one.
     var writtenLines: [NSTextLineFragment] {
-        let lines = textLineFragments.filter { $0.characterRange.length > 0 }
+        var lines: [NSTextLineFragment] = []
+        for line in textLineFragments where line.characterRange.length > 0 {
+            if let last = lines.last, last.characterRange == line.characterRange {
+                if line.typographicBounds.width > last.typographicBounds.width { lines[lines.count - 1] = line }
+            } else {
+                lines.append(line)
+            }
+        }
         return lines.isEmpty ? Array(textLineFragments.prefix(1)) : lines
     }
 
@@ -59,6 +67,7 @@ final class BlockFragment: NSTextLayoutFragment {
         drawDecoration(at: point)
         UIGraphicsPopContext()
         if !drawCode(at: point, in: context) { super.draw(at: point, in: context) }
+        drawEquations(at: point, in: context)
     }
 
     private func drawDecoration(at point: CGPoint) {

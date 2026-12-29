@@ -18,6 +18,9 @@ extension Typist {
         }
     }
 
+    /// No container is as tall as something it held before.
+    func checkHeights(_ comment: Comment? = nil) { editor.checkHeights(comment) }
+
     func write(_ text: String, in view: BlockTextView) {
         for character in text.map(String.init) where view.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: character) { view.insertText(character) }
     }
@@ -30,6 +33,19 @@ extension Typist {
         for block in view.blocks where block.kind.isContainer {
             guard let parts = view.embedViews[block.id]?.view as? PartsView else { continue }
             for part in block.parts { if let text = parts.texts[part.id] { #expect(BlockTextView.same(text.blocks, block.contents(of: part.id)), comment) } }
+        }
+    }
+}
+
+@MainActor
+extension BlockEditor {
+    /// Call it once everything has been laid out.
+    func checkHeights(_ comment: Comment? = nil) {
+        for block in view.blocks where block.kind.isContainer {
+            guard let parts = view.embedViews[block.id]?.view as? PartsView, !parts.isHidden, parts.bounds.width > 0 else { continue }
+            let width = parts.bounds.width, now = PartHeights.afresh { (format.embed(block.kind) as? PartsEmbed)?.layout(block, width: width, format: format) }
+            #expect(format.height(of: block, width: width) == now?.height && parts.arrangement == now, comment)
+            #expect(abs(parts.bounds.height - (now?.height ?? 0)) < 1, comment)
         }
     }
 }
@@ -331,6 +347,7 @@ struct TabsTests {
         var log: [String] = []
         for _ in 0..<70 {
             typist.layOut()
+            typist.checkHeights("\(log.suffix(6))")
             let texts = [typist.view] + typist.view.partTexts, text = texts.randomElement(using: &random)!
             _ = text.becomeFirstResponder()
             let a = Int.random(in: 0..<text.string.length, using: &random), b = min(a + Int.random(in: 0..<12, using: &random), text.string.length - 1)

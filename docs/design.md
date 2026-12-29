@@ -142,7 +142,7 @@ Columns, tabs and synced blocks are *containers*: blocks with named parts that e
 - The main text passes changes made any other way, such as undo or merging, down through `PartsView.show`.
 - `BlockEditor.text` is the text with the caret, and commands act on it. `editor.view` is always the main text.
 - To move blocks between texts, use `BlockTextView.rearrange` with the functions in `BlockTree`. It's one step to undo, and the caret stays with its words.
-- `PartHeights` works out how tall a part is without a view, and remembers each block. PDFs lay parts out again with a `BlockRenderer` for each.
+- `PartHeights` works out how tall a part is without a view, and remembers each block. Copies of a container share one `HeldBlocks`, so comparing and measuring them for each letter typed takes little time. PDFs lay parts out again with a `BlockRenderer` for each.
 
 Containers don't go inside one another. Whatever puts one there gets its blocks one after the other instead.
 
@@ -182,6 +182,22 @@ The same blocks in several places, in one document or in many. They have a small
 - **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
 - **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
+## Equations
+
+`Equation` reads LaTeX into a tree of `EquationNode`, `EquationLayout` sets the tree with the rules TeX uses, and `EquationBox` draws it as glyphs and lines. There's no web view. The font is STIX Two Math, which every device has, and its MATH table says how far scripts are raised, how thick lines are and which bigger brackets there are. Without it another font does, with rough measurements.
+
+It covers scripts, fractions, roots, Greek, operators, relations, arrows, limits, brackets that grow, matrices, cases, aligned lines, accents, text and the alphabets. It has no macros, colours, numbering or packages. Anything it doesn't know isn't guessed at: the source is shown, with what's wrong. `EquationParser` stops at 8,000 bytes and 20 levels, so nothing pasted can hang it.
+
+**A block** has kind `equation`, and its text is the LaTeX. One wider than the column scrolls sideways on screen, so it can still be read on a phone, and shrinks to fit on paper.
+
+**In a line**, a formula is a run with the style `equation` whose words are the source between dollar signs, `$x^2$`. Copying, searching, undoing and merging work on that and know nothing of maths, and an older version shows the source. `InlineEquations` gives the layout a different paragraph, just as long: an attachment, then zero width joiners, which take up no room and join on to it. So the system sees one character and the caret goes past in one step. `BlockFragment` draws the formula there. One wider than the line shrinks.
+
+- `aroundEquations` keeps a selection from cutting one in half, and `replaceEquations` does the same for deleting by the word.
+- If the system leaves part of one behind, `mendEquations` makes it plain words.
+- In a table's cell or a caption the source is shown.
+
+**Dollars** are more often money. `InlineEquation.isLikely` decides, for typing and for Markdown alike, and if in doubt says no. When Markdown is written, a formula it would say no to is written the way GitHub does, `` $`5`$ ``, and words it would say yes to have their dollar signs escaped.
+
 ## Bookmarks and files
 
 - **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
@@ -220,8 +236,12 @@ A date is ordinary words with a `TextStyle`, `.date(_)`, that holds the day: `da
 
 Changing the words by hand makes them ordinary words again, as they may no longer say what the style does. HTML has `<time datetime>`, and Markdown only the words.
 
+## Finding
+
+The system's find bar only looks through one text view, so `BlockTextView` gives it a session for `DocumentSearch` instead. That looks through the blocks, in the order they're read, and says where words are by block. So it finds those in a container that's too far off to have a view yet. `showParts(of:)` makes the view when the find bar gets there. Replacing changes the blocks, and **Replace All** is one step to undo. It looks in every tab, and going to a match opens the tab it's in. A synced block that's in a document twice is looked through once, in its first place, so nothing is counted or replaced twice.
+
 ## Limits
 
-- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside tables, captions or equations on a line of their own.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - `@` and `:` don't offer dates and emoji in a table's cells.

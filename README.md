@@ -24,6 +24,7 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Bookmarks:** a link as a card, with the page's title, description and picture
 - **Files:** any file, opened with Quick Look. PDFs can be read in place, and audio and video played there.
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
+- **Equations:** LaTeX maths, on a line of its own or among the words, with nothing to download
 - **Folding:** a heading or a toggle can hide everything beneath it
 - **Contents:** a table of contents that keeps itself up to date, and the headings beside the document when there's room
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
@@ -63,6 +64,8 @@ struct Page: View {
 
 **Contents.** With room beside the words, the headings are listed at the edge of the window. Set `floatsContents` to false to leave them out, or the document's own setting `floatingContents` for one document. `insert([Block(.contents)])` puts a table of contents in the text.
 
+**Equations.** `insert([.equation("x^2")])` puts one on a line of its own, and `run(.inlineEquation)` makes one of the words selected. People can type `$x^2$` in a line, or `$$` on an empty one. `Equation(source).problem` says why something can't be shown. See [Design](docs/design.md#equations) for what it covers.
+
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 
 **Page style.** `editor.pageStyle` is the document's font, size and width. To start new documents with one, use `document.set(style, by: device)`.
@@ -91,6 +94,7 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⇧⌘X ⇧⌘H ⌘E | Strikethrough, highlight, inline code |
 | ⇧⌘C | Last colour used |
 | ⌘K | Link |
+| ⌥⌘E | Inline equation |
 | ⌥⌘0 | Text |
 | ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings 1 to 3 |
 | ⌥⌘4 ⌥⌘5 ⌥⌘6 | To-do, bulleted and numbered lists |

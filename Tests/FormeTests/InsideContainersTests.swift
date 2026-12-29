@@ -176,5 +176,151 @@ struct InsideContainersTests {
         #expect(Set(typist.editor.document.blocks.flatMap(\.files)) == ["film.mp4"])
         #expect(HTML.write(typist.editor.document.blocks).components(separatedBy: "Film.mp4").count > 3)
     }
+
+    // MARK: What comes first
+
+    /// Whatever comes first is clear of what's above it, and the height follows when that changes, here or in another place.
+    @Test(arguments: [BlockKind.tabs, .synced]) func whateverComesFirst(kind: BlockKind) throws {
+        let first = container(kind, [Block(.paragraph, "words")])
+        let typist = open([first] + (kind == .synced ? [first.renewed()] : []) + [Block(.paragraph, "end")])
+        var heights: Set<CGFloat> = []
+        for blocks in [[Block(.equation, "\\frac{a}{b}")], [Block(.equation, "x"), Block(.paragraph, "after")], [Block(.code, "a\nb")], [Block(.callout, "note")], [Block(.paragraph, "words")]] {
+            typist.editor.change(first.id) { if kind == .synced { $0.sharedBlocks = blocks } else { $0.setContents(blocks, of: $0.parts[0].id) } }
+            typist.layOut()
+            typist.checkHeights("\(blocks[0].kind.rawValue)")
+            typist.checkParts()
+            let view = try #require(typist.view.embedViews[first.id]?.view as? PartsView), text = try #require(view.shownTexts.first), fragment = try #require(text.visibleBlocks().first?.fragment)
+            let edge = kind == .tabs ? TabBar.height : 4, isBoxed = [.code, .callout].contains(blocks[0].kind)
+            #expect(text.convert(text.frame(of: fragment), to: view).minY + (isBoxed ? 0 : 1) >= edge, "\(blocks[0].kind.rawValue)")
+            if blocks[0].kind == .equation {
+                let formula = try #require(text.embedViews[text.blocks[0].id]?.view)
+                #expect(formula.bounds.height > 0 && view.bounds.contains(text.convert(formula.frame, to: view)) && text.convert(formula.frame, to: view).minY >= edge)
+            }
+            heights.insert(view.bounds.height)
+        }
+        #expect(heights.count >= 4)
+        for _ in 0..<5 { typist.editor.run(.undo); typist.layOut(); typist.checkHeights("undo") }
+        for _ in 0..<5 { typist.editor.run(.redo); typist.layOut(); typist.checkHeights("redo") }
+    }
+
+    /// Tabs that differ in height, going back and forth, renamed, and changed while they're out of sight.
+    @Test func theHeightIsThatOfTheOpenTab() throws {
+        var tabs = Block.tabs(["One", "Two"])
+        tabs.setContents([Block(.paragraph, "short")], of: tabs.parts[0].id)
+        tabs.setContents((0..<8).map { Block(.paragraph, RichText("line \($0)")) }, of: tabs.parts[1].id)
+        let typist = open([tabs, Block(.paragraph, "end")]), id = tabs.id, parts = tabs.parts.map(\.id)
+        func height() -> CGFloat { typist.layOut(); typist.checkHeights(); return typist.view.embedViews[id]?.view.bounds.height ?? 0 }
+        let short = height()
+        typist.view.open(tab: parts[1], of: id, takingCaret: false)
+        let tall = height()
+        #expect(tall > short + 100)
+        typist.view.rename(tab: parts[1], of: id, to: "A much longer name than it had before")
+        #expect(height() == tall)
+        typist.view.open(tab: parts[0], of: id, takingCaret: false)
+        #expect(height() == short)
+        typist.editor.change(tabs.contents[1].id) { $0.text = RichText(String(repeating: "many words ", count: 60)) }
+        #expect(height() == short)
+        typist.view.open(tab: parts[1], of: id, takingCaret: false)
+        #expect(height() > tall + 20)
+        typist.editor.run(.undo)
+        #expect(height() == tall)
+    }
+
+    // MARK: Find
+
+    private func find(_ words: String, _ typist: Typist) -> [DocumentSearch.Match] { typist.view.search.matches(words, .caseInsensitive, .contains) }
+
+    @Test func findOpensTheRightTab() throws {
+        var tabs = Block.tabs(["One", "Two", "Three"])
+        tabs.setContents([Block(.paragraph, "a pear")], of: tabs.parts[0].id)
+        tabs.setContents([Block(.toggle, "T"), Block(.paragraph, "a pear here", indent: 1)], of: tabs.parts[1].id)
+        let typist = open([Block(.paragraph, "pear")] + (0..<200).map { Block(.paragraph, RichText("Line \($0)")) } + [tabs, Block(.paragraph, "end")]), search = typist.view.search
+        let hidden = tabs.contents[2].id, matches = find("pear", typist)
+        typist.editor.folded = [tabs.contents[1].id]
+        #expect(matches.map(\.block) == [typist.view.blocks[0].id, tabs.contents[0].id, hidden])
+        for match in matches { search.decorate(foundTextRange: match, document: nil, usingStyle: .found) }
+        #expect(typist.editor.openTabs.isEmpty, "only going to one opens its tab")
+        for (match, part) in [(matches[2], tabs.parts[1].id), (matches[1], tabs.parts[0].id), (matches[2], tabs.parts[1].id)] {
+            search.willHighlight(foundTextRange: match, document: nil)
+            search.scrollRangeToVisible(match, inDocument: nil)
+            typist.layOut()
+            let text = try #require(typist.editor.text(holding: match.block))
+            #expect(typist.editor.openTabs[tabs.id] == part && !text.foldedAway.contains(match.block))
+            #expect(typist.view.bounds.intersects(text.convert(text.bounds, to: typist.view)))
+            #expect(isMarked(match, in: text))
+            typist.checkHeights()
+        }
+        // The first tab isn't on show, and mustn't keep its mark until it is.
+        let first = try #require((typist.view.embedViews[tabs.id]?.view as? PartsView)?.texts[tabs.parts[0].id])
+        #expect(first.isHidden && isMarked(matches[1], in: first))
+        search.clearAllDecoratedFoundText()
+        #expect(!isMarked(matches[1], in: first))
+        search.willHighlight(foundTextRange: matches[2], document: nil)
+        search.finish()
+        #expect(typist.editor.text.selection.start.block == hidden && typist.editor.text.string.substring(with: typist.editor.text.selectedRange) == "pear")
+
+        // In a tab that isn't open too, as one step.
+        typist.view.open(tab: tabs.parts[2].id, of: tabs.id, takingCaret: true)
+        let before = typist.view.blocks
+        search.replaceAll(find("pear", typist), with: "fig")
+        #expect(find("pear", typist).isEmpty && find("fig", typist).count == 3)
+        typist.checkParts()
+        typist.editor.run(.undo)
+        #expect(BlockTextView.same(typist.view.blocks, before))
+        typist.checkParts()
+    }
+
+    private func isMarked(_ match: DocumentSearch.Match, in text: BlockTextView) -> Bool {
+        guard let manager = text.textLayoutManager, let range = text.range(of: match.block), let start = manager.location(manager.documentRange.location, offsetBy: range.location + match.range.location) else { return false }
+        var isMarked = false
+        manager.enumerateRenderingAttributes(from: start, reverse: false) { _, attributes, place in
+            if place.contains(start) { isMarked = attributes[.backgroundColor] != nil }
+            return false
+        }
+        return isMarked
+    }
+
+    @Test func findTakesASyncedBlockAsOne() throws {
+        let place = Block.synced(UUID(), [Block(.paragraph, "a pear"), Block(.paragraph, "pear and pear")]), synced = SyncedBlocks(device: "test")
+        let editors = [[Block(.paragraph, "pear"), place, Block(.paragraph, "between"), place.renewed(), Block(.paragraph, "last pear")], [Block(.paragraph, "other pear"), place.renewed()]].map { BlockEditor(BlockDocument(BlockTree.flatten($0)), device: "test", synced: synced) }
+        let windows = editors.map { editor in
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 834, height: 1194)), host = BlockEditorHost(editor.view)
+            host.frame = window.bounds
+            window.addSubview(host)
+            window.isHidden = false
+            return window
+        }
+        func layOut() { for _ in 0..<2 { for editor in editors { editor.view.setNeedsLayout(); editor.view.host?.layoutIfNeeded(); editor.view.layoutIfNeeded(); for text in editor.view.partTexts { text.container?.layoutIfNeeded(); text.layoutIfNeeded() } } } }
+        func words(_ index: Int) -> [String] { editors[index].document.blocks.filter(\.kind.isText).map(\.text.plain) }
+        func check() {
+            layOut()
+            for editor in editors {
+                editor.checkHeights()
+                for place in editor.view.syncedPlaces { #expect(BlockTextView.same(place.sharedBlocks, synced.document(place.syncedID!)?.blocks ?? [])) }
+            }
+        }
+        check()
+        let search = editors[0].view.search, start = [words(0), words(1)]
+        func matches() -> [DocumentSearch.Match] { search.matches("pear", .caseInsensitive, .contains) }
+        #expect(matches().count == 5, "three in the synced block, which is there twice")
+        search.replace(foundTextRange: matches()[2], document: nil, withText: "a pear")
+        check()
+        #expect(words(0) == ["pear", "a pear", "a pear and pear", "between", "a pear", "a pear and pear", "last pear"] && words(1) == ["other pear", "a pear", "a pear and pear"])
+        editors[0].run(.undo)
+        #expect(words(0) == start[0] && words(1) == start[1])
+        // New words that have the old ones in them would show it being done twice.
+        search.replaceAll(matches(), with: "pear pear")
+        check()
+        let after = ["a pear pear", "pear pear and pear pear"]
+        #expect(words(0) == ["pear pear"] + after + ["between"] + after + ["last pear pear"])
+        #expect(words(1) == ["other pear"] + after, "only the synced block changes in the other document")
+        editors[0].run(.undo)
+        check()
+        #expect(words(0) == start[0] && words(1) == start[1] && !editors[0].view.history.canUndo, "one step")
+        editors[0].run(.redo)
+        check()
+        #expect(words(1) == ["other pear"] + after)
+        withExtendedLifetime(windows) {}
+    }
 }
 #endif

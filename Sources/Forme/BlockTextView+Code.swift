@@ -57,6 +57,20 @@ extension BlockFragment {
         return result
     }
 
+    /// Words the find bar has marked. The text system would draw them, but not when the code is drawn here.
+    private var marks: [(range: NSRange, look: [NSAttributedString.Key: Any])] {
+        guard let manager = textLayoutManager, let whole = textElement?.elementRange else { return [] }
+        var result: [(range: NSRange, look: [NSAttributedString.Key: Any])] = []
+        manager.enumerateRenderingAttributes(from: whole.location, reverse: false) { _, look, place in
+            guard place.location.compare(whole.endLocation) == .orderedAscending else { return false }
+            if look[.backgroundColor] != nil, let part = place.intersection(whole) {
+                result.append((NSRange(location: manager.offset(from: whole.location, to: part.location), length: manager.offset(from: part.location, to: part.endLocation)), look))
+            }
+            return true
+        }
+        return result
+    }
+
     /// False if there are no colours to draw.
     func drawCode(at point: CGPoint, in context: CGContext) -> Bool {
         guard let tokens = codeTokens, !tokens.isEmpty else { return false }
@@ -64,10 +78,19 @@ extension BlockFragment {
         context.saveGState()
         defer { context.restoreGState() }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        let marks = marks
         for line in writtenLines {
             let place = line.typographicBounds.offsetBy(dx: point.x, dy: point.y)
             guard place.minY < clip.maxY + place.height, place.maxY > clip.minY - place.height else { continue }
             let words = NSMutableAttributedString(attributedString: paint(line, tokens)), string = words.string as NSString
+            for (range, look) in marks {
+                let part = NSIntersectionRange(range, line.characterRange)
+                guard part.length > 0, let color = look[.backgroundColor] as? UIColor else { continue }
+                let left = line.locationForCharacter(at: part.location).x, right = line.locationForCharacter(at: NSMaxRange(part)).x
+                context.setFillColor(color.resolvedColor(with: .current).cgColor)
+                context.fill(CGRect(x: place.minX + left, y: place.minY, width: right - left, height: place.height))
+                if let color = look[.foregroundColor] { words.addAttribute(.foregroundColor, value: color, range: NSRange(location: part.location - line.characterRange.location, length: part.length)) }
+            }
             words.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: words.length)) { color, range, _ in
                 if let color = color as? UIColor { words.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: color.resolvedColor(with: .current).cgColor, range: range) }
             }

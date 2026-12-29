@@ -39,6 +39,7 @@ public struct BlockRenderer {
         container.lineFragmentPadding = 0
         manager.textContainer = container
         manager.delegate = supplier
+        storage.delegate = supplier
         storage.addTextLayoutManager(manager)
         let text = format.attributed(blocks)
         BlockText.renumber(text)

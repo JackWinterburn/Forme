@@ -33,10 +33,14 @@ class PartsView: UIView {
     // MARK: Contents
 
     func show(_ block: Block) {
+        let old = self.block
         self.block = block
         let parts = Set(block.parts.map(\.id))
         for (part, text) in texts {
-            if parts.contains(part) { text.receive(block.contents(of: part)) } else {
+            if parts.contains(part) {
+                let blocks = block.contents(of: part)
+                if text !== source, blocks != old.contents(of: part) { text.receive(blocks) }
+            } else {
                 text.removeFromSuperview()
                 texts[part] = nil
             }
@@ -44,12 +48,17 @@ class PartsView: UIView {
         setNeedsLayout()
     }
 
+    /// The part whose change is being passed up. It has it already.
+    private weak var source: BlockTextView?
+
     /// Something was changed in one of the parts.
     /// - Parameter typing: For typing, where the caret was before it. What's typed in one go is undone together.
     func pass(up text: BlockTextView, typing: BlockTextView.Selection? = nil) {
         guard let editor, let part = part(of: text) else { return }
         let blocks = text.blocks
         guard !BlockTextView.same(blocks, block.contents(of: part)) else { return }
+        source = text
+        defer { source = nil }
         editor.view.history.typing(typing, in: "\(block.id) \(part)", isComposing: text.markedTextRange != nil) {
             editor.view.change(block.id, name: nil, joining: nil) { $0.setContents(blocks, of: part) }
         }
@@ -86,6 +95,7 @@ class PartsView: UIView {
         texts[part] = text
         text.load(block.contents(of: part))
         addSubview(text)
+        editor.view.search.remark(text)
         return text
     }
 

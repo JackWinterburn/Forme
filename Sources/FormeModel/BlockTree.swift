@@ -37,6 +37,30 @@ extension BlockKind {
     var keepsEmptyParts: Bool { self != .columns }
 }
 
+/// What's in a container. It goes along with the container every time that's copied, compared or measured, which is several times
+/// for each letter typed in it. So copies share one of these, and which block is in which part is only worked out once.
+final class HeldBlocks: Hashable, @unchecked Sendable {
+    let blocks: [Block]
+    private var parts: [String: [Block]]?
+    private let lock = NSLock()
+
+    init(_ blocks: [Block], parts: [String: [Block]]? = nil) { (self.blocks, self.parts) = (blocks, parts) }
+
+    /// The blocks in each part, as they'd be on their own.
+    var byPart: [String: [Block]] {
+        lock.withLock {
+            if let parts { return parts }
+            var found: [String: [Block]] = [:]
+            for block in blocks { if let part = block.place?.part { found[part, default: []].append(block.unplaced) } }
+            parts = found
+            return found
+        }
+    }
+
+    static func == (a: HeldBlocks, b: HeldBlocks) -> Bool { a === b || a.blocks == b.blocks }
+    func hash(into hasher: inout Hasher) { hasher.combine(blocks.count) }
+}
+
 extension Block {
     /// Where the block is, or nil if it's in the main text.
     public var place: BlockPlace? {
@@ -57,26 +81,28 @@ extension Block {
     }
 
     /// The blocks in one part, as they'd be on their own.
-    public func contents(of part: String) -> [Block] {
-        contents.compactMap { block in
-            guard block.place?.part == part else { return nil }
-            var block = block
-            block.place = nil
-            return block
-        }
-    }
+    public func contents(of part: String) -> [Block] { held?.byPart[part] ?? [] }
 
     public mutating func setContents(_ blocks: [Block], of part: String) {
         let parts = parts.map(\.id), new = blocks.map { $0.placed(in: id, part) }
-        contents = parts.flatMap { other in other == part ? new : contents.filter { $0.place?.part == other } }
+        // The other parts' are the same ones as before, so comparing them takes no time.
+        var known = held?.byPart.filter { parts.contains($0.key) } ?? [:]
+        if parts.contains(part) { known[part] = blocks.map(\.unplaced) }
+        let list = parts.flatMap { other in other == part ? new : contents.filter { $0.partName == other } }
+        held = list.isEmpty ? nil : HeldBlocks(list, parts: known)
     }
+
+    /// `place?.part`, without reading the rest.
+    private var partName: String? { if case .object(let values)? = props["in"] { values["part"]?.string } else { nil } }
 
     /// Changes one of the blocks within, wherever it is.
     public mutating func change(_ id: UUID, _ change: (inout Block) -> Void) {
         guard let index = contents.firstIndex(where: { $0.id == id }) else { return }
-        let place = contents[index].place
-        change(&contents[index])
-        (contents[index].id, contents[index].place) = (id, place)
+        var block = contents[index]
+        let place = block.place
+        change(&block)
+        (block.id, block.place) = (id, place)
+        contents[index] = block
     }
 
     /// The same block and contents under new ids, or only those whose id is `taken`.

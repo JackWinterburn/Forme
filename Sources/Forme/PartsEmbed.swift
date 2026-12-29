@@ -97,14 +97,48 @@ enum PartHeights {
         var bottom: CGFloat
     }
 
+    /// A whole part, as it was asked for lately.
+    private struct Whole {
+        var blocks: [Block]
+        var width: CGFloat
+        var fonts: [UIFont]
+        var spacing: NSParagraphStyle
+        var isPrinting: Bool
+        var hidden: Set<UUID>, hollow: Set<UUID>
+        var hasControls: Bool
+        var outline: ObjectIdentifier, revision: Int
+        var height: CGFloat
+    }
+
     private static var known: [Key: Size] = [:]
+    private static var lately: [Whole] = []
     private static let nobody = UUID()
 
-    static func forget() { known = [:] }
+    static func forget() { (known, lately) = ([:], []) }
+
+    /// Measures without anything that's remembered, and leaves that as it was. For checking it against.
+    static func afresh<T>(_ body: () -> T) -> T {
+        let kept = (known, lately)
+        defer { (known, lately) = kept }
+        forget()
+        return body()
+    }
 
     static func height(of blocks: [Block], width: CGFloat, _ format: BlockText) -> CGFloat {
-        let hidden = format.hidden(in: blocks), shown = hidden.isEmpty ? blocks : blocks.filter { !hidden.contains($0.id) }
-        let fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)
+        let hidden = format.hidden(in: blocks), hollow = format.hollow(in: blocks), fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)
+        let outline = ObjectIdentifier(format.outline), revision = format.outline.revision
+        // One letter asks for each part's height several times.
+        if let whole = lately.last(where: { $0.width == width && $0.isPrinting == format.isPrinting && $0.outline == outline && $0.revision == revision && $0.hidden == hidden && $0.hollow == hollow && $0.hasControls == format.theme.hasControls
+            && $0.fonts == fonts && $0.spacing == spacing && $0.blocks == blocks }) { return whole.height }
+        let shown = hidden.isEmpty ? blocks : blocks.filter { !hidden.contains($0.id) }
+        // The hints aren't in the size of any block.
+        let height = height(of: shown, width, format, fonts, spacing) + (CGFloat(shown.count { hollow.contains($0.id) }) * format.theme.hollowRoom).rounded(.up)
+        if lately.count >= 24 { lately.removeFirst(12) }
+        lately.append(Whole(blocks: blocks, width: width, fonts: fonts, spacing: spacing, isPrinting: format.isPrinting, hidden: hidden, hollow: hollow, hasControls: format.theme.hasControls, outline: outline, revision: revision, height: height))
+        return height
+    }
+
+    private static func height(of shown: [Block], _ width: CGFloat, _ format: BlockText, _ fonts: [UIFont], _ spacing: NSParagraphStyle) -> CGFloat {
         let keys = shown.enumerated().map { index, block in
             var block = block
             let height = format.outlineReaders.contains(block.kind) ? format.height(of: block, width: width - BlockTheme.inset(block.kind, indent: block.indent)) : nil
@@ -119,10 +153,9 @@ enum PartHeights {
                 known[keys[index]] = size
             }
         }
-        // The room above the first block isn't in its size, and the hints aren't in any.
-        let header = shown.first?.kind == .code ? format.theme.codeHeader : 0, hollow = format.hollow(in: blocks)
-        let hints = CGFloat(shown.count { hollow.contains($0.id) }) * format.theme.hollowRoom
-        return (header + hints + sizes.dropLast().reduce(0) { $0 + ($1?.step ?? 0) } + (sizes.last.flatMap { $0 }?.bottom ?? 0)).rounded(.up)
+        // The room above the first block isn't in its size.
+        let header = shown.first?.kind == .code ? format.theme.codeHeader : 0
+        return (header + sizes.dropLast().reduce(0) { $0 + ($1?.step ?? 0) } + (sizes.last.flatMap { $0 }?.bottom ?? 0)).rounded(.up)
     }
 
     /// With an empty line above and below, because the first and last blocks of a text are laid out a little differently.
@@ -132,6 +165,7 @@ enum PartHeights {
         container.lineFragmentPadding = 0
         manager.textContainer = container
         manager.delegate = supplier
+        storage.delegate = supplier
         storage.addTextLayoutManager(manager)
         storage.textStorage?.setAttributedString(format.attributed((isFirst ? [] : [Block()]) + blocks + [Block()]))
         manager.ensureLayout(for: manager.documentRange)
@@ -149,7 +183,7 @@ enum PartHeights {
 }
 
 /// Makes the fragments that draw blocks, for text that has no view.
-final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
+@MainActor final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate, NSTextContentStorageDelegate {
     private let theme: BlockTheme
     private let flattensSymbols: Bool
     private let painter = CodePainter()
@@ -163,5 +197,7 @@ final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
         fragment.flattensSymbols = flattensSymbols
         return fragment
     }
+
+    func textContentStorage(_ storage: NSTextContentStorage, textParagraphWith range: NSRange) -> NSTextParagraph? { storage.textStorage.flatMap { InlineEquations.paragraph($0, range) } }
 }
 #endif

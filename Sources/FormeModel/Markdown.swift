@@ -49,6 +49,7 @@ public enum Markdown {
                 let fence = code.contains("```") ? "````" : "```"
                 result += fence + (block.language ?? "") + "\n" + code + "\n" + fence
             case .divider: result += "---"
+            case .equation: result += "$$\n" + block.text.plain.split(whereSeparator: \.isNewline).joined(separator: "\n") + "\n$$"
             case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
             case .table: result += table(BlockTable(block))
             case .bookmark:
@@ -79,7 +80,7 @@ public enum Markdown {
     /// The first row has to be the header, whether or not it looks like one.
     private static func table(_ table: BlockTable) -> String {
         func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
-        var lines = table.rows.map { row($0.map { inline($0).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }) }
+        var lines = table.rows.map { row($0.map { inline(InlineEquation.withoutBars($0)).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }) }
         lines.insert(row(Array(repeating: "---", count: table.columnCount)), at: 1)
         return lines.joined(separator: "\n")
     }
@@ -109,7 +110,7 @@ public enum Markdown {
 
     /// Plain words that would be read back as a heading or a list.
     private static func startsLikeMarkup(_ text: String) -> Bool {
-        text.firstMatch(of: /^(#{1,6} |[-+] |>|---$)/) != nil
+        text.firstMatch(of: /^(#{1,6} |[-+] |>|---$|\$\$)/) != nil
     }
 
     private static func delimiters(_ style: TextStyle) -> (String, String) {
@@ -131,10 +132,11 @@ public enum Markdown {
         var result = ""
         var open: [TextStyle] = []
         var link: String?
+        let hasFormulas = text.runs.contains { $0.equations != nil }, escapesDollars = hasFormulas || InlineEquation.isAny(in: Array(text.plain))
         func close(until keep: (TextStyle) -> Bool) {
             while let index = open.firstIndex(where: { !keep($0) }), index < open.count { result += delimiters(open.removeLast()).1 }
         }
-        for run in text.runs {
+        for (index, run) in text.runs.enumerated() {
             // Markers have to touch the words, so spaces at the edges go outside them.
             let body = run.text
             let lead = String(body.prefix(while: \.isWhitespace))
@@ -159,11 +161,14 @@ public enum Markdown {
                 result += delimiters(style).0
                 open.append(style)
             }
-            if run.styles.contains(.code) {
+            if let sources = run.equations {
+                let next = index + 1 < text.runs.count ? text.runs[index + 1].text.first : nil
+                for (place, source) in sources.enumerated() { result += InlineEquation.markdown(source, before: result.last, after: place + 1 < sources.count ? "$" : next) }
+            } else if run.styles.contains(.code) {
                 let fence = words.contains("`") ? "``" : "`"
                 result += fence + words + fence
             } else {
-                result += escaped(words)
+                result += escapesDollars ? escaped(words).replacingOccurrences(of: "$", with: "\\$") : escaped(words)
             }
             // The next run opens what it needs again.
             if !tail.isEmpty {
@@ -219,6 +224,11 @@ public enum Markdown {
                 var block = Block(.code, RichText(code.joined(separator: "\n")))
                 block.language = String(trimmed.dropFirst(marker.count))
                 blocks.append(block)
+                levels = []
+                continue
+            }
+            if let source = equation(trimmed, lines, &index) {
+                blocks.append(.equation(source))
                 levels = []
                 continue
             }
@@ -285,6 +295,32 @@ public enum Markdown {
         return blocks
     }
 
+    /// A formula on lines of its own, between $$ and $$ or \[ and \]. Without the second it's only words.
+    private static func equation(_ first: String, _ lines: [String], _ index: inout Int) -> String? {
+        if first.hasPrefix("$$") {
+            let rest = first.dropFirst(2)
+            if rest.first == "$" { return nil }
+            if let end = rest.range(of: "$$") {
+                let source = rest[..<end.lowerBound].trimmingCharacters(in: .whitespaces)
+                return end.upperBound == rest.endIndex && !source.isEmpty ? source : nil
+            }
+        } else if first != "\\[" { return nil }
+        let close = first.hasPrefix("$$") ? "$$" : "\\]"
+        var parts = [String(first.dropFirst(2))]
+        for next in lines.indices.dropFirst(index + 1).prefix(400) {
+            let line = lines[next].trimmingCharacters(in: .whitespaces)
+            // A blank line inside \[ means it was a bracket that had been escaped.
+            if line.isEmpty, close != "$$" { return nil }
+            guard line.hasSuffix(close) else { parts.append(line); continue }
+            parts.append(String(line.dropLast(2)))
+            let source = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n")
+            guard !source.contains("$$") else { return nil }
+            index = next
+            return source
+        }
+        return nil
+    }
+
     /// A backslash at the end of a line carries the block on to the next.
     private static func continued(_ first: String, _ lines: [String], _ index: inout Int) -> RichText {
         var parts: [RichText] = []
@@ -326,6 +362,12 @@ public enum Markdown {
         var index = 0
         scan: while index < text.count {
             let character = text[index]
+            if character == "$" || character == "\\", !styles.contains(.equation), let formula = InlineEquation.found(in: text, at: index) {
+                flush()
+                result.append(.equation(formula.source, styles, link: link))
+                index = formula.end
+                continue
+            }
             if character == "\\", index + 1 < text.count, text[index + 1].isASCII, text[index + 1].isPunctuation || text[index + 1].isSymbol {
                 plain.append(text[index + 1])
                 index += 2
@@ -379,6 +421,7 @@ public enum Markdown {
     private static func closing(_ marker: [Character], in text: [Character], from start: Int) -> Int? {
         var index = start
         while index + marker.count <= text.count {
+            if text[index] == "$" || text[index] == "\\", let formula = InlineEquation.found(in: text, at: index) { index = formula.end; continue }
             if text[index] == "\\" { index += 2; continue }
             if text[index] == "`", let end = find(["`"], in: text, from: index + 1) { index = end + 1; continue }
             guard text[index...].starts(with: marker) else { index += 1; continue }
