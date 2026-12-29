@@ -550,7 +550,13 @@ struct ColumnsTests {
             }
             return nil
         }
-        func options(_ block: UUID, _ text: BlockTextView) throws -> UIMenu { host.options(block, try #require(text.range(of: block)), in: text) }
+        func options(_ block: UUID, _ text: BlockTextView) throws -> UIMenu {
+            let range = try #require(text.range(of: block))
+            // As pressing the handle does.
+            _ = text.becomeFirstResponder()
+            text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
+            return host.options(block, range, in: text)
+        }
         try #require(action("Heading 2", options(blocks[1].id, left))).performWithSender(nil, target: nil)
         #expect(left.blocks.map(\.kind) == [.paragraph, .heading2] && typist.view.blocks[0].kind == .paragraph)
         layOut(typist)
@@ -572,7 +578,7 @@ struct ColumnsTests {
         _ = left.becomeFirstResponder()
         left.selectedRange = NSRange(location: 0, length: left.string.length - 1)
         #expect(typist.editor.selectionWordCount?.words == 3)
-        typist.editor.run(.blockColor(.init(.yellow, isBackground: true)))
+        typist.editor.run(.blockColor(.background(.yellow)))
         layOut(typist)
         #expect(left.blocks.map(\.background) == [.yellow, .yellow] && typist.view.blocks.allSatisfy { $0.background == nil })
         #expect(view.bounds.height == height + BlockTheme.bandBottom, "with room for the end of the band")
@@ -671,6 +677,71 @@ struct ColumnsTests {
         layOut(typist)
         let cell = try #require(typist.view.field as? TableCell)
         #expect(cell.column == 1 && cell.isFirstResponder && cell.table !== table)
+    }
+
+    @Test func imagesWithAWidthInANarrowColumn() throws {
+        var image = Block.image("p", width: 1200, height: 600)
+        (image.imageScale, image.imageAlignment, image.caption) = (0.5, .right, "A caption that takes up two lines or more in here")
+        let (typist, id) = try open(words("top"), [[image] + words("after"), words("b"), words("c"), words("d")], words("end"))
+        let left = try text(typist, 0), view = try #require(left.embedViews[image.id]?.view as? ImageBlockView), width = left.bounds.width
+        #expect(abs(view.picture.frame.width - width / 2) < 1 && abs(view.picture.frame.maxX - width) < 1, "half of the column, not of the page")
+        view.layoutIfNeeded()
+        #expect(abs(view.bounds.height - (view.caption?.frame.maxY ?? 0)) < 1)
+        view.choose()
+        layOut(typist)
+        #expect(left.isFirstResponder && left.selection.start.block == image.id && view.isChosen)
+        let height = try parts(typist, id).bounds.height
+        view.beginResizing()
+        for step in 1...5 { view.resize(by: CGFloat(step * 10)); layOut(typist) }
+        view.endResizing(keeping: true)
+        layOut(typist)
+        #expect(left.embedViews[image.id]?.view === view && abs(view.picture.frame.width - width / 2 - 50) < 3 )
+        #expect(try parts(typist, id).bounds.height > height + 20)
+        check(typist)
+        typist.editor.run(.undo)
+        layOut(typist)
+        #expect(typist.editor.block(image.id)?.imageScale == 0.5 && !typist.view.history.canUndo)
+        #expect(try parts(typist, id).bounds.height == height)
+        // Writing in the caption.
+        #expect(view.writeCaption() && typist.view.field === view.caption && typist.editor.text === left)
+        view.caption?.insertText("!")
+        #expect(typist.editor.block(image.id)?.caption?.plain.hasSuffix("here!") == true)
+        typist.editor.run(.undo)
+        #expect(typist.editor.block(image.id)?.caption?.plain.hasSuffix("here") == true)
+        check(typist)
+        typist.view.delete(image.id)
+        #expect(shape(typist.editor) == ["top", "[after|b|c|d]", "end"])
+    }
+
+    @Test func wideAndMergedTablesInANarrowColumn() throws {
+        var table = BlockTable([["One", "Two", "Three"], ["a", "b", "c"], ["d", "e", "f"]])
+        table.setWidth(200, column: 0)
+        table.setWidth(160, column: 2)
+        table.merge(.init(rows: 1..<3, columns: 0..<2))
+        let block = Block.table(table)
+        let (typist, id) = try open(words("top"), [[block] + words("after"), words("b"), words("c")], words("end"))
+        let left = try text(typist, 0), view = try #require(left.embedViews[block.id]?.view as? TableBlockView)
+        view.layoutIfNeeded()
+        #expect(view.bounds.width == left.bounds.width && view.scroll.contentSize.width >= 360 && abs(view.bounds.height - view.scroll.contentSize.height) < 1, "it scrolls sideways")
+        #expect(view.focus(1, 1) && (typist.view.field as? TableCell)?.column == 0 && typist.editor.text === left, "the joined cell")
+        typist.editor.run(.table(.addRowBelow))
+        layOut(typist)
+        #expect(typist.editor.block(block.id)?.table?.rows.count == 4 && typist.editor.state.isInTable)
+        check(typist)
+        #expect(view.focus(1, 0))
+        typist.editor.run(.table(.unmerge))
+        #expect(typist.editor.block(block.id)?.table?.merges.isEmpty == true)
+        typist.editor.run(.undo)
+        typist.editor.run(.undo)
+        #expect(typist.editor.block(block.id)?.table == table)
+        layOut(typist)
+        let given = typist.editor.format.height(of: left.blocks, width: left.bounds.width), needed = left.frame(of: try #require(left.visibleBlocks().last).fragment).maxY
+        #expect(abs(given - needed) <= 2)
+        #expect(try parts(typist, id).bounds.height >= needed - 1)
+        // On paper it's made to fit, so it doesn't cover the next column.
+        let pdf = try #require(PDFDocument(data: BlockRenderer(typist.editor.document, width: 451) { _ in nil }.pdf(title: "Test"))), page = try #require(pdf.page(at: 0))
+        let three = try #require(pdf.findString("Three").first).bounds(for: page), next = try #require(pdf.findString("b").first { $0.bounds(for: page).minX > 72 + 100 }).bounds(for: page)
+        #expect(three.maxX < next.minX)
     }
 
     // MARK: Printing

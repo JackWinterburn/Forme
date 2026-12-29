@@ -493,6 +493,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         if let field {
             (state.styles, state.isLink, state.isInTable, state.isEditing) = (field.styles, field.isLink, field is TableCell, true)
             (state.canIndent, state.canOutdent) = (false, false)
+            state.table = (field as? TableCell)?.situation
             (state.color, state.background) = (field.color, field.background)
         }
         if let editor, state != editor.state { editor.state = state }
@@ -574,7 +575,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     private func layoutExtras() {
         guard let editor else { return }
         var embeds: Set<UUID> = [], boxes: Set<UUID> = [], headings: Set<UUID> = [], callouts: Set<UUID> = []
-        let visible = visibleBlocks()
+        let visible = visibleBlocks(), caret = editable(selectedRange), touched = [caret.location, NSMaxRange(caret)].map { self.info(at: $0).id }
         onScreen = visible
         // The text isn't always laid out yet the first time round, and nothing says when it is.
         if visible.isEmpty, bounds.height > 0, window != nil { DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() } }
@@ -596,6 +597,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 view.frame = CGRect(x: textContainerInset.left + BlockTheme.inset(info.kind, indent: info.indent), y: frame(of: fragment).minY,
                                     width: width, height: format.height(of: block, width: width))
                 view.isHidden = false
+                (view as? ImageBlockView)?.isChosen = isFirstResponder && field == nil && touched.contains(info.id)
             } else if info.kind == .todo, let marker = fragment.markerRect() {
                 boxes.insert(info.id)
                 let button = checkboxes[info.id] ?? makeCheckbox(info.id)
@@ -664,7 +666,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The embed under a point, if it deals with touches itself.
     func embed(at point: CGPoint) -> UIView? {
-        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) }?.view
+        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
     }
 
     /// Puts the caret in an embed, such as a table.

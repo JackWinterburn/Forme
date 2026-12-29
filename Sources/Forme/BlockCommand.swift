@@ -260,33 +260,6 @@ public struct BlockInsert: Hashable, Sendable {
     public func hash(into hasher: inout Hasher) { hasher.combine(title) }
 }
 
-public enum TableCommand: Hashable, Sendable, CaseIterable {
-    case addRowAbove, addRowBelow, addColumnBefore, addColumnAfter, header, deleteRow, deleteColumn
-
-    var title: String {
-        switch self {
-        case .addRowAbove: "Add row above"
-        case .addRowBelow: "Add row below"
-        case .addColumnBefore: "Add column before"
-        case .addColumnAfter: "Add column after"
-        case .header: "Header row"
-        case .deleteRow: "Delete row"
-        case .deleteColumn: "Delete column"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .addRowAbove: "arrow.up"
-        case .addRowBelow: "arrow.down"
-        case .addColumnBefore: "arrow.left"
-        case .addColumnAfter: "arrow.right"
-        case .header: "tablecells"
-        case .deleteRow, .deleteColumn: "trash"
-        }
-    }
-}
-
 /// The Format menu, for an app to put in its menu bar. It acts on whichever document has the caret, and is dimmed when none has.
 @MainActor
 public enum BlockMenu {

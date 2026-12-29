@@ -236,10 +236,11 @@ final class BlockEditorHost: UIView {
             UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
+        let own = (text.embedViews[handled]?.view as? EmbedOptions)?.options ?? []
         let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
         var children: [UIMenuElement] = isText ? [kinds] : []
         children.append(text.colorMenu())
-        children += callout + fold + text.appActions(whole)
+        children += callout + fold + own + text.appActions(whole)
         children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
         children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }
         children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))

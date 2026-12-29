@@ -42,6 +42,14 @@ public struct BlockTheme {
     /// For behind words.
     public func background(_ color: BlockColor) -> UIColor { Self.dynamic(color.backgroundShades) }
 
+    /// This theme with words in a colour, for a cell that has one.
+    func toned(_ color: BlockColor?) -> BlockTheme {
+        guard let color else { return self }
+        var theme = self
+        theme.text = self.color(color)
+        return theme
+    }
+
     private static func dynamic(_ shades: BlockColor.Shades) -> UIColor {
         UIColor { traits in
             let hex = traits.userInterfaceStyle == .dark ? shades.dark : shades.light

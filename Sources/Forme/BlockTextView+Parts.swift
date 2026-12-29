@@ -267,6 +267,11 @@ extension BlockTextView {
     }
 }
 
+extension UIView {
+    /// The text an embed is in, which may be a column's.
+    var enclosingText: BlockTextView? { sequence(first: self, next: \.superview).dropFirst().lazy.compactMap { $0 as? BlockTextView }.first }
+}
+
 /// What can be done to the columns the caret is in.
 public enum ColumnCommand: Hashable, Sendable, CaseIterable {
     case moveLeft, moveRight, moveOut, add, even, duplicate, takeApart, delete
