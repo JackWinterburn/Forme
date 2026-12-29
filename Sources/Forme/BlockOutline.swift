@@ -126,6 +126,22 @@ extension BlockTextView {
         setNeedsLayout()
     }
 
+    /// Measures some of the app's own blocks again, wherever they are.
+    func remeasure(_ ids: Set<UUID>) {
+        guard !isPart else { return }
+        for (id, known) in embedViews {
+            if ids.contains(id) { remeasure(id) }
+            guard let parts = known.view as? PartsView else { continue }
+            var changed = false
+            for text in parts.texts.values { for inner in text.blocks where ids.contains(inner.id) { text.remeasure(inner.id); text.setNeedsLayout(); changed = true } }
+            if changed {
+                remeasure(id)
+                parts.setNeedsLayout()
+            }
+        }
+        setNeedsLayout()
+    }
+
     /// Lays an embed out again at its new height. If its top is out of sight above, what's beneath it stays where it is.
     private func remeasure(_ id: UUID) {
         guard let manager = textLayoutManager, let range = range(of: id), let start = manager.location(manager.documentRange.location, offsetBy: range.location),

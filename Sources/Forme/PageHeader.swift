@@ -29,6 +29,8 @@ struct HeaderLayout: Equatable {
     var icon: CGFloat?
     /// Where the words start.
     var words: CGFloat = 20
+    /// The app's own view.
+    var extra: ClosedRange<CGFloat>?
 
     init(hasIcon: Bool = false, hasCover: Bool = false, isSmall: Bool = false) {
         if hasCover {
@@ -39,6 +41,12 @@ struct HeaderLayout: Equatable {
             icon = hasCover ? cover - Self.iconSize / 2 : 4
             words = (icon ?? 0) + Self.iconSize + 12
         }
+    }
+
+    mutating func makeRoom(for height: CGFloat) {
+        guard height > 0 else { return }
+        extra = words...(words + height)
+        words += height + 16
     }
 }
 
@@ -90,6 +98,7 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
     func measure(_ width: CGFloat) -> HeaderLayout {
         let settings = text?.editor?.settings, isShort = (text?.window?.bounds.height ?? .infinity) < 500
         layout = HeaderLayout(hasIcon: settings?.icon != nil, hasCover: settings?.cover != nil, isSmall: width < 600 || isShort)
+        if let extra = text?.editor?.headerView, let column = text?.columnWidth(in: width) { layout.makeRoom(for: extra.height(column)) }
         return layout
     }
 
@@ -128,6 +137,15 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
             icon.accessibilityValue = settings.icon
         }
 
+        if let extra = editor.headerView?.view {
+            if extra.superview !== self { addSubview(extra) }
+            extra.isHidden = layout.extra == nil
+            if let place = layout.extra {
+                let frame = CGRect(x: left, y: above + place.lowerBound, width: text.textContainer.size.width, height: place.upperBound - place.lowerBound)
+                if extra.frame != frame { extra.frame = frame }
+            }
+        }
+
         let isBlank = text.string.length <= 1 && text.info(at: 0).kind == .paragraph
         let offers = editor.offersHeader && (isNear || isBlank)
         var x = left - HeaderButton.padding
@@ -137,7 +155,7 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
             button.tintColor = editor.theme.quiet
             button.sizeToFit()
             // In the gap above the words, or beside the icon if that's where there's room.
-            let y = layout.icon.map { $0 + HeaderLayout.iconSize - HeaderButton.height } ?? layout.words - HeaderButton.height - 3
+            let y = layout.icon.map { $0 + HeaderLayout.iconSize - HeaderButton.height } ?? (layout.extra?.lowerBound ?? layout.words) - HeaderButton.height - 3
             button.frame = CGRect(x: layout.icon == nil ? x : left + HeaderLayout.iconSize + 4, y: above + y, width: button.bounds.width, height: HeaderButton.height)
             x = button.frame.maxX
         }

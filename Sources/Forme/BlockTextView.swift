@@ -712,14 +712,21 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         if abs(y - contentOffset.y) > 0.5 { setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false) }
     }
 
+    /// Room on the left for the handle that moves a block.
+    private static func margins(_ width: CGFloat) -> (left: CGFloat, right: CGFloat) { width < 600 ? (34, 20) : (56, 56) }
+
+    /// How wide the lines are in a window of a width.
+    func columnWidth(in width: CGFloat) -> CGFloat {
+        let (left, right) = Self.margins(width)
+        return max(min(width - left - right, theme.columnWidth), 0)
+    }
+
     /// Sets how wide the lines are.
     func fitColumn(afresh: Bool = false) {
         if afresh || bounds.width != laidOutWidth, bounds.width > 0, !isPart {
             laidOutWidth = bounds.width
             isUnmeasured = true
-            // Room on the left for the handle that moves a block.
-            let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
-            let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
+            let (left, right) = Self.margins(bounds.width), spare = (bounds.width - left - right - columnWidth(in: bounds.width)) / 2
             textContainerInset = UIEdgeInsets(top: header.measure(bounds.width).words, left: left + spare, bottom: 28, right: right + spare)
         }
         // The room code has above it for its buttons isn't given to the very first paragraph.
