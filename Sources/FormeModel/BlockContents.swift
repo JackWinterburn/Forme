@@ -51,9 +51,10 @@ extension [Block] {
     /// The blocks with each table of contents written out as a list of links, for formats that have nothing like one, and the
     /// name each heading is linked to by. Changes nothing if there's no table of contents.
     func writingOutContents() -> (blocks: [Block], anchors: [UUID: String]) {
-        guard contains(where: { $0.kind == .contents }) else { return (self, [:]) }
+        let all = BlockTree.flatten(self)
+        guard all.contains(where: { $0.kind == .contents }) else { return (self, [:]) }
         var anchors: [UUID: String] = [:], used: [String: Int] = [:], above: [Int] = []
-        let list = listedHeadings.map { heading in
+        let list = all.listedHeadings.map { heading in
             let name = Self.anchor(heading.title), count = used[name, default: 0]
             used[name] = count + 1
             let anchor = count == 0 ? name : "\(name)-\(count)"
@@ -63,7 +64,11 @@ extension [Block] {
             above.append(heading.level)
             return Block(.bullet, RichText([.init(heading.title, link: "#\(anchor)")]), indent: Swift.min(above.count - 1, Block.maxIndent))
         }
-        return (flatMap { $0.kind == .contents ? list : [$0] }, anchors)
+        return (all.flatMap { block in
+            guard block.kind == .contents else { return [block] }
+            // In the same column.
+            return list.map { var item = $0; item.place = block.place; return item }
+        }, anchors)
     }
 
     /// The name GitHub and most Markdown apps give a heading.

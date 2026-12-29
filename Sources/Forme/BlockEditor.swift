@@ -74,7 +74,14 @@ public final class BlockEditor {
     @ObservationIgnored private let device: String
     @ObservationIgnored private var saved: BlockDocument
     @ObservationIgnored private var isStale = false
+    /// The main text.
     @ObservationIgnored private(set) var view: BlockTextView!
+    /// The text that has the caret, or last had it, if that's a part of a container.
+    @ObservationIgnored weak var lastText: BlockTextView?
+    /// Where commands act.
+    var text: BlockTextView { lastText.flatMap { $0.isDescendant(of: view) ? $0 : nil } ?? view }
+    /// The text a block is in, if it has a view.
+    func text(holding id: UUID) -> BlockTextView? { view.range(of: id) != nil ? view : view.partTexts.first { $0.range(of: id) != nil } }
 
     /// - Parameters:
     ///   - device: A short name that is always the same on this device and never the same on another. Merging relies on it.
@@ -85,6 +92,7 @@ public final class BlockEditor {
         saved = document
         settings = document.settings
         format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
+        format.isFolded = { [weak self] id in self?.view?.folded.contains(id) == true }
         view = BlockTextView(self)
         view.load(document.blocks)
     }
@@ -110,8 +118,13 @@ public final class BlockEditor {
             settings = merged.settings
             restyle()
         }
-        let same = merged.blocks.count == mine.blocks.count && zip(merged.blocks, mine.blocks).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }
-        if !same { view.show(merged.blocks) }
+        let shown = BlockTree.nest(merged.blocks)
+        if !BlockTextView.same(shown.isEmpty ? [Block()] : shown, view.blocks) {
+            // The words with the caret may be in another text now.
+            let inner = view.innerSelection, wasWriting = text.isFirstResponder
+            view.show(shown)
+            if let inner, wasWriting || lastText == nil { view.place(inner, focus: wasWriting) }
+        }
         // Showing them isn't a change made here.
         isStale = false
     }
@@ -140,14 +153,14 @@ public final class BlockEditor {
         var field = view.field
         // Choosing one can take the keyboard from a table's cell, which is still where it belongs.
         if case .color = command { field = field ?? view.lastField }
-        if field?.run(command) != true { view.run(command) }
+        if field?.run(command) != true { text.run(command) }
     }
 
     /// Puts blocks in at the caret.
-    public func insert(_ blocks: [Block]) { view.insert(blocks) }
+    public func insert(_ blocks: [Block]) { text.insert(blocks) }
 
     /// Puts linked words in at the caret, or makes a link of the words selected.
-    public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { view.insertLink(address, title: title) } }
+    public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { text.insertLink(address, title: title) } }
 
     public func block(_ id: UUID) -> Block? { view.block(id) }
 
@@ -188,7 +201,7 @@ public final class BlockEditor {
 
     /// The headings, in order.
     public var headings: [Heading] {
-        view.blocks.compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
+        BlockTree.flatten(view.blocks).compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
     }
 
     /// Whether there's a table of contents in the document. Put one in with `insert([Block(.contents)])`.
@@ -211,7 +224,7 @@ public final class BlockEditor {
 
     /// Puts an image after the block with the caret, or in its place if it's empty.
     public func insertImage(_ source: String, size: CGSize) {
-        view.insert([.image(source, width: size.width, height: size.height)])
+        text.insert([.image(source, width: size.width, height: size.height)])
     }
 
     /// Puts another picture in an image's place, with the same caption, alignment and share of the column.
@@ -225,10 +238,10 @@ public final class BlockEditor {
     }
 
     /// Reads Markdown in at the caret.
-    public func insert(markdown: String) { view.insert(markdown: markdown) }
+    public func insert(markdown: String) { text.insert(markdown: markdown) }
 
     /// Puts the caret back where it was, in the text or in a table.
-    public func focus() { _ = (view.lastField ?? view).becomeFirstResponder() }
+    public func focus() { _ = (view.lastField ?? text).becomeFirstResponder() }
     public func endEditing() {
         view.endEditing(true)
         _ = view.resignFirstResponder()

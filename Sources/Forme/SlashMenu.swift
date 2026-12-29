@@ -20,11 +20,11 @@ final class SlashMenu: UIView {
 
     var fittingHeight: CGFloat { min(CGFloat(shown.count) * Self.rowHeight + 12, tallest) }
 
-    init(wasTyped: Bool, theme: BlockTheme, canAddImages: Bool, inserts: [BlockInsert], onPick: @escaping (BlockCommand) -> Void) {
+    init(wasTyped: Bool, theme: BlockTheme, canAddImages: Bool, isPart: Bool = false, inserts: [BlockInsert], onPick: @escaping (BlockCommand) -> Void) {
         self.wasTyped = wasTyped
         self.theme = theme
         self.onPick = onPick
-        everything = BlockCommand.insertable.filter { $0 != .addImage || canAddImages } + inserts.map(BlockCommand.insert)
+        everything = BlockCommand.insertable.filter { ($0 != .addImage || canAddImages) && !(isPart && $0.makesContainer) } + inserts.map(BlockCommand.insert)
         shown = everything
         super.init(frame: .zero)
         let backdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
