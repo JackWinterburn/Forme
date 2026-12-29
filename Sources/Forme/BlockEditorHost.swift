@@ -231,11 +231,13 @@ final class BlockEditorHost: UIView {
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
         let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak self] _ in self?.text.chooseIcon(handled) }] : []
-        return UIMenu(children: (isText ? [kinds] : []) + [text.colorMenu()] + callout + fold + text.appActions(whole) + [
-            UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
-        ] + columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) } + [
-            UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
-        ])
+        var children: [UIMenuElement] = isText ? [kinds] : []
+        children.append(text.colorMenu())
+        children += callout + fold + text.appActions(whole)
+        children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
+        children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }
+        children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))
+        return UIMenu(children: children)
     }
 
     /// What there is about columns in a block's options.
