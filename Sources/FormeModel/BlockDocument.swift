@@ -286,6 +286,8 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         }
         // Nobody wrote what's on a bookmark, so looking the page up on both isn't worth two of them.
         if let bookmark = kept.bookmark, bookmark.address == other.bookmark?.address { return [kept] }
+        // The same goes for how a database is shown. What's in it isn't in the block.
+        if let database = kept.databaseID, database == other.databaseID { return [kept] }
         // Only losing words is worth showing twice. A box ticked on one device and not the other isn't.
         guard !kept.text.plain.contains(other.text.plain) || (!kept.kind.isText && kept.props != other.props) else { return [kept] }
         other.id = copyID(of: other)

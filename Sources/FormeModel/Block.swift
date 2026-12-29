@@ -26,6 +26,9 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     /// Blocks side by side. See `BlockTree`.
     public static let columns = BlockKind("columns")
 
+    /// Something the app keeps outside the document, whose id is in `databaseID`. Its view is the app's to give.
+    public static let database = BlockKind("database")
+
     /// Kinds made of words. Everything else is an embed: one object in the text, drawn by its own view.
     public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .toggle, .quote, .callout, .code]
 
@@ -94,6 +97,9 @@ public struct Block: Identifiable, Hashable, Sendable {
         get { props["source"]?.string }
         set { props["source"] = newValue.map(JSONValue.string) }
     }
+
+    /// Which database a `.database` block shows.
+    public var databaseID: UUID? { kind == .database ? props["database"]?.string.flatMap(UUID.init) : nil }
 
     public static func image(_ source: String, width: Double, height: Double) -> Block {
         Block(.image, props: ["source": .string(source), "width": .number(width), "height": .number(height)])

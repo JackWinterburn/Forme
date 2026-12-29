@@ -55,7 +55,8 @@ public struct DateStamp: Hashable, Sendable {
         return date(in: .gmt).formatted(minutes == nil ? style : style.hour().minute())
     }
 
-    func short(_ locale: Locale, weekday: Bool) -> String {
+    /// Such as "5 Jan 2027".
+    public func short(_ locale: Locale = .current, weekday: Bool = false) -> String {
         let style = style(locale).day().month(.abbreviated).year()
         return date(in: .gmt).formatted(weekday ? style.weekday(.abbreviated) : style)
     }
@@ -68,9 +69,9 @@ public struct DateStamp: Hashable, Sendable {
         return Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt)
     }
 
-    func adding(days: Int) -> DateStamp { DateStamp(Self.calendar.date(byAdding: .day, value: days, to: date(in: .gmt)) ?? date(in: .gmt), in: .gmt) }
+    public func adding(days: Int) -> DateStamp { DateStamp(Self.calendar.date(byAdding: .day, value: days, to: date(in: .gmt)) ?? date(in: .gmt), in: .gmt) }
     /// 1 for Sunday.
-    var weekday: Int { Self.calendar.component(.weekday, from: date(in: .gmt)) }
+    public var weekday: Int { Self.calendar.component(.weekday, from: date(in: .gmt)) }
 }
 
 extension TextStyle {

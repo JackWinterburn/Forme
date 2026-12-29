@@ -109,6 +109,19 @@ struct MergeTests {
         #expect(ids == ["one", "two", "three"] && merged.blocks[0].files == ["a.ink", "photo.png"])
     }
 
+    @Test func aDatabaseShownTwoWaysIsStillInTheDocumentOnce() {
+        let first = Block(.database, props: ["database": .string(UUID().uuidString)])
+        var a = BlockDocument(), b: BlockDocument, mine = first, theirs = first
+        a.update(to: [first], by: "a")
+        b = a
+        mine.props["view"] = .object(["layout": .string("board")])
+        theirs.props["view"] = .object(["layout": .string("list")])
+        a.update(to: [mine], by: "a")
+        b.update(to: [theirs], by: "b")
+        let merged = BlockDocument.merge(a, b)
+        #expect(merged == BlockDocument.merge(b, a) && merged.blocks.count == 1)
+    }
+
     @Test func deletedBlocksStayDeletedUnlessChangedElsewhere() {
         let base = start("one", "two", "three")
         let deleted = change(base, by: "mac") { $0.removeFirst(2) }
