@@ -132,6 +132,7 @@ public enum JSONValue: Hashable, Codable, Sendable {
     public var number: Double? { if case .number(let value) = self { value } else { nil } }
     public var string: String? { if case .string(let value) = self { value } else { nil } }
     public var array: [JSONValue]? { if case .array(let value) = self { value } else { nil } }
+    public var object: [String: JSONValue]? { if case .object(let value) = self { value } else { nil } }
 
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()

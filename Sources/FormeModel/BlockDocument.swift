@@ -280,7 +280,10 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         // What's in them is merged by itself.
         if kept.kind.isContainer, kept.kind == other.kind { kept.takeParts(from: other); return [kept] }
         // Two views of the same file, one perhaps taller than the other. What's in the file is the app's to merge.
-        if !kept.kind.isText, kept.kind == other.kind, let source = kept.source, source == other.source, aText == bText { return [kept] }
+        if !kept.kind.isText, kept.kind == other.kind, let source = kept.source, source == other.source, aText == bText {
+            kept.takeThings(from: other)
+            return [kept]
+        }
         // Nobody wrote what's on a bookmark, so looking the page up on both isn't worth two of them.
         if let bookmark = kept.bookmark, bookmark.address == other.bookmark?.address { return [kept] }
         // Only losing words is worth showing twice. A box ticked on one device and not the other isn't.
@@ -299,6 +302,20 @@ public struct BlockDocument: Hashable, Codable, Sendable {
 }
 
 private extension Block {
+    /// Lists in it of things with ids, such as the shapes in a drawing, get those that only the other copy has.
+    mutating func takeThings(from other: Block) {
+        for (key, value) in other.props {
+            guard let theirs = value.array, !theirs.isEmpty else { continue }
+            let ours = props[key]?.array ?? []
+            if key == "files" {
+                props[key] = .array(ours + theirs.filter { !ours.contains($0) })
+            } else if (ours + theirs).allSatisfy({ $0.object?["id"] != nil }) {
+                let known = Set(ours.map { $0.object?["id"] })
+                props[key] = .array(ours + theirs.filter { !known.contains($0.object?["id"]) })
+            }
+        }
+    }
+
     /// Differs whenever the blocks do.
     var tieBreaker: String {
         let encoder = JSONEncoder()
