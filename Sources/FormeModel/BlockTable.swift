@@ -97,9 +97,9 @@ extension Block {
     }
 
     /// Everything there is to read in the block, wherever it's kept.
-    public var texts: [RichText] { own + named + contents.flatMap(\.texts) }
+    public var texts: [RichText] { own + named + templateBlocks.flatMap(\.texts) + contents.flatMap(\.texts) }
 
-    /// Only what somebody wrote.
+    /// Only what somebody wrote. What a template button would add isn't there yet.
     var written: [RichText] { own + contents.flatMap(\.written) }
 
     private var own: [RichText] { [text] + (caption.map { [$0] } ?? []) + (table?.rows.flatMap(\.self) ?? []) }

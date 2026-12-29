@@ -148,8 +148,8 @@ extension Block {
         set { newValue?.write(to: &props) }
     }
 
-    /// The names of all the files it needs, to go wherever it goes.
-    public var files: [String] { [source, props["poster"]?.string].compactMap(\.self).filter { !$0.isEmpty && !$0.contains("://") } }
+    /// The names of all the files it needs, to go wherever it goes. It can do without some of them, unlike its `sources`.
+    public var files: [String] { [source, props["poster"]?.string].compactMap(\.self).filter { !$0.isEmpty && !$0.contains("://") } + templateBlocks.flatMap(\.files) }
 
     /// The address, if it's nothing but one link to a web page.
     public var onlyLink: String? {

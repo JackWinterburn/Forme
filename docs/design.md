@@ -44,6 +44,22 @@ Merging gives the same answer whichever way round the copies are, so devices agr
 
 An app from before there were settings leaves them out when it saves.
 
+## Icon and cover
+
+Both are settings: `icon` is an emoji, and `cover` is either `{"colors": ["blue", "green"]}` or `{"source": …, "position": 0.5}`, where the position is how far down the picture the band is. A picture's file is the app's to keep, like an image's. **A clean-up of unused files must count `settings.cover?.source`** as well as `Block.sources`.
+
+`PageHeader` is a view in the text view, above the words, which `textContainerInset` makes room for. So it scrolls with them and costs nothing while it does: the picture is decoded once, off the main thread and no larger than needed. Changing either setting leaves the words alone (`differsBelowHeader`), and if the page is scrolled, what's being read stays where it is. `PrintedHeader` draws the same for PDFs, where the first page has less room for words.
+
+The buttons to add them show only in an empty document or with the pointer above the words, in a gap that's there anyway, so nothing moves when they come and go.
+
+## Template buttons
+
+A button's label is its block's `text`. What it adds is in its `props["blocks"]`, whole blocks without versions, and it's merged as one: a template is changed rarely and all at once, and blocks of its own in the document would have to be hidden everywhere else. Pressing it adds `renewed` copies, with new ids and the same files, exactly as **Duplicate** does. A template button in a template is only copied, so nothing can run away.
+
+`Block.sources` gives a block's files with those of its template. Use it, and not `source`, for anything about files. `Block.files` has a video's picture as well, which a block can do without, so a clean-up must count that too. `Block.texts` has a template's words, so search finds them, but they aren't in the word count.
+
+`TemplateDraft` is a button being changed, with a `BlockEditor` of its own. Nothing changes in the document until it's saved, as one step. The app's own blocks are only pictures there, because what they keep outside the document is there for one editor.
+
 ## Colours
 
 `BlockColor` is a name, with a shade for light and one for dark (`BlockColor.Shades`, which `BlockTheme` turns into colours). On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
@@ -147,7 +163,7 @@ To make another kind:
 ## Bookmarks and files
 
 - **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
-- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file a block needs.
+- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file that goes with a block.
 - **Addresses** only open if they're `http` or `https`, whatever a pasted block says.
 - **Playing.** No player is made until someone presses play. One plays at a time, and it stops when its view leaves the window, which is also what happens when its block is deleted.
 - **The clipboard** has to be in memory, so files over 10 MB go on it as a place to copy from.

@@ -99,4 +99,13 @@ struct MediaTests {
         _ = PageDetails(html: String(repeating: "<a b=", count: 200_000), at: page)
         #expect(ContinuousClock.now - start < .seconds(5))
     }
+
+    @Test func aTemplateButtonKnowsTheFilesItWouldAdd() {
+        var film = AttachedFile("a.mov", name: "Herons.mov"), bookmark = Bookmark("https://a.example")
+        (film.poster, bookmark.title, bookmark.picture) = ("b.jpg", "Estuary", "c.jpg")
+        let button = Block.template("Add both", [.file(film), .bookmark(bookmark)])
+        #expect(button.files == ["a.mov", "b.jpg", "c.jpg"])
+        #expect(button.texts.map(\.plain).contains("Herons.mov") && button.texts.map(\.plain).contains("Estuary"))
+        #expect(WordCount([button]).words == 2)
+    }
 }

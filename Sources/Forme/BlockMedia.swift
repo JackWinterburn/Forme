@@ -56,6 +56,9 @@ public final class BlockMedia {
 
     func attach(_ editor: BlockEditor) { self.editor = editor }
 
+    /// For an editor of part of the same document, whose files are in the same place.
+    func follow(_ other: BlockMedia) { (lookUp, copy, download, state) = (other.lookUp, other.copy, other.download, other.state) }
+
     func tell(_ title: String, _ message: String) {
         told = "\(title) \(message)"
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
