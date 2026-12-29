@@ -226,7 +226,14 @@ public final class BlockEditor {
     /// `DocumentSettings.floatingContents`.
     @ObservationIgnored public var floatsContents = true { didSet { if floatsContents != oldValue { view.setNeedsLayout() } } }
 
-    /// The headings whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
+    /// Everything that can be folded: the headings, and the toggles.
+    public var foldable: Set<UUID> {
+        var result: Set<UUID> = []
+        view.eachBlock { if $0.kind.hasSection { result.insert($0.id) } }
+        return result
+    }
+
+    /// The headings and toggles whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
     /// or undone. Keep it yourself if it should be there next time.
     public var folded: Set<UUID> {
         get { view.folded }

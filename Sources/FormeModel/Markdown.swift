@@ -6,21 +6,26 @@ public enum Markdown {
 
     /// `image` gives the address to write for the source of an image or an attached file. A file without one is only named.
     public static func write(_ blocks: [Block], image: (String) -> String = { $0 }) -> String {
-        var result = ""
+        var whole = ""
         var previous: Block?
         var numbers: [Int: Int] = [:]
+        /// How far in the toggle is that what follows belongs to.
+        var toggle: Int?
+        func inToggle(_ text: String, _ indent: Int) -> String { text.components(separatedBy: "\n").map { $0.isEmpty ? "" : String(repeating: "    ", count: indent) + $0 }.joined(separator: "\n") }
         for block in BlockTree.nest(blocks.writingOutContents().blocks) {
+            if let indent = toggle, block.indent <= indent { toggle = nil }
             if block.kind.isContainer {
                 // One part after another, each with lists of its own.
                 let parts = block.parts.map { write(block.contents(of: $0.id), image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
                 guard !parts.isEmpty else { continue }
-                result += (previous == nil ? "" : "\n\n") + parts
+                whole += (previous == nil ? "" : "\n\n") + (toggle == nil ? parts : inToggle(parts, block.indent))
                 (previous, numbers) = (Block(), [:])
                 continue
             }
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
-            if let previous { result += previous.kind.isList && block.kind.isList ? "\n" : "\n\n" }
-            let pad = block.kind.isList ? String(repeating: "    ", count: block.indent) : ""
+            if let previous { whole += previous.kind.isItem && block.kind.isItem ? "\n" : "\n\n" }
+            let pad = block.kind.isItem ? String(repeating: "    ", count: block.indent) : ""
+            var result = ""
             let text = inline(block.text)
             func lines(_ prefix: String) -> String { text.components(separatedBy: "\n").map { prefix + $0 }.joined(separator: "\n") }
             let hung = text.replacingOccurrences(of: "\n", with: "\\\n" + pad + "    ")
@@ -30,6 +35,9 @@ public enum Markdown {
             case .heading3: result += "### " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading4: result += "#### " + text.replacingOccurrences(of: "\n", with: " ")
             case .bullet: result += pad + "- " + hung
+            case .toggle:
+                result += pad + "- " + hung
+                if toggle == nil { toggle = block.indent }
             case .todo: result += pad + (block.isDone ? "- [x] " : "- [ ] ") + hung
             case .numbered:
                 numbers[block.indent, default: 0] += 1
@@ -39,7 +47,7 @@ public enum Markdown {
             case .code:
                 let code = block.text.plain
                 let fence = code.contains("```") ? "````" : "```"
-                result += fence + "\n" + code + "\n" + fence
+                result += fence + (block.language ?? "") + "\n" + code + "\n" + fence
             case .divider: result += "---"
             case .equation: result += "$$\n" + block.text.plain.split(whereSeparator: \.isNewline).joined(separator: "\n") + "\n$$"
             case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
@@ -50,9 +58,12 @@ public enum Markdown {
             case .file: result += inline(block.link(to: linkable(image(block.source ?? ""))))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
+            // Anything else in a toggle has to line up with its words, or it isn't part of it.
+            if toggle != nil, !block.kind.isItem { result = inToggle(result, block.indent) }
+            whole += result
             previous = block
         }
-        return result
+        return whole
     }
 
     /// An address without what would end a link early.
@@ -202,14 +213,17 @@ public enum Markdown {
             guard !trimmed.isEmpty else { continue }
 
             if let fence = trimmed.prefixMatch(of: /(`{3,}|~{3,})[^`]*$/) {
-                let marker = String(fence.1)
+                let marker = String(fence.1), indent = line.prefix(while: \.isWhitespace).count
                 var code: [String] = []
                 index += 1
                 while index < lines.count, !(lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(marker)) {
-                    code.append(lines[index])
+                    // Within a list, it's as far in as the list.
+                    code.append(String(lines[index].dropFirst(min(indent, lines[index].prefix(while: \.isWhitespace).count))))
                     index += 1
                 }
-                blocks.append(Block(.code, RichText(code.joined(separator: "\n"))))
+                var block = Block(.code, RichText(code.joined(separator: "\n")))
+                block.language = String(trimmed.dropFirst(marker.count))
+                blocks.append(block)
                 levels = []
                 continue
             }
@@ -424,6 +438,10 @@ public enum Markdown {
         }
         return nil
     }
+}
+
+private extension BlockKind {
+    var isItem: Bool { isList || self == .toggle }
 }
 
 private extension Character {

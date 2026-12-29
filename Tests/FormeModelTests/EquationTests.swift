@@ -136,4 +136,39 @@ import Testing
     @Test func arentCountedAsWords() {
         #expect(WordCount([Block(.paragraph, RichText([.init("One two "), .equation("a + b")])), .equation("a b c d")]).words == 2)
     }
+
+    // MARK: Beside toggles, dates and code
+
+    @Test func stayInTheirToggle() {
+        var red = Block.equation("a\n+ b")
+        (red.color, red.indent) = (.red, 1)
+        let blocks = [Block(.toggle, RichText([.init("Sum "), .equation("x^2")])), red, Block(.toggle, "In", indent: 1), Block(.equation, "c", indent: 2), Block(.paragraph, RichText([.equation("d")]), indent: 1), .equation("e")]
+        func shape(_ blocks: [Block]) -> [String] { blocks.map { "\($0.indent) \($0.kind.rawValue) \($0.text.plain)" } }
+        let html = HTML.read(HTML.write(blocks))
+        #expect(shape(html) == shape(blocks) && html[1].color == .red && html[0].text == blocks[0].text)
+        let markdown = Markdown.write(blocks)
+        #expect(markdown == "- Sum $x^2$\n\n    $$\n    a\n    + b\n    $$\n\n    - In\n\n        $$\n        c\n        $$\n\n    $d$\n\n$$\ne\n$$")
+        #expect(Markdown.read(markdown).map(\.kind) == [.bullet, .equation, .bullet, .equation, .paragraph, .equation], "Markdown has no toggles to read")
+        #expect(Markdown.read(markdown).filter { $0.kind == .equation }.map(\.text.plain) == ["a\n+ b", "c", "e"])
+        #expect(shape(HTML.read("<details><math display=\"block\"><annotation encoding=\"application/x-tex\">x</annotation></math></details>")) == ["0 toggle ", "1 equation x"])
+        #expect(HTML.read("<details><summary><math display=\"block\" alttext=\"x\"></math></summary></details>").map(\.kind) == [.toggle])
+    }
+
+    @Test func besideADate() {
+        let stamp = DateStamp("2027-01-05")!, text = RichText([.equation("x"), .init("5 January 2027", [.date(stamp)]), .equation("y^2"), .init(" $5")])
+        #expect(HTML.read(HTML.write([Block(.paragraph, text)])).map(\.text) == [text])
+        let back = Markdown.parse(Markdown.inline(text))
+        #expect(back.plain == text.plain && back.runs.compactMap(\.equations) == [["x"], ["y^2"]])
+        #expect(HTML.read("<p><time datetime=\"2027-01-05\"><math alttext=\"x\"></math></time></p>").first?.text.runs.first?.styles == [.equation])
+    }
+
+    @Test func dollarsInCodeAreCode() {
+        let code = "echo $x$ $HOME\n$$\na\n$$"
+        var block = Block(.code, RichText(code))
+        block.language = "bash"
+        for back in [Markdown.read(Markdown.write([block])), HTML.read(HTML.write([block]))] { #expect(back.count == 1 && back[0].text == RichText(code) && back[0].language == "bash") }
+        #expect(HTML.read("<pre><code><span class=\"math\">a</span> $x$</code></pre>").map(\.text) == [RichText("a $x$")])
+        let inline = RichText([.init("$x$", [.code]), .init(" is "), .equation("x")])
+        #expect(Markdown.parse(Markdown.inline(inline)) == inline)
+    }
 }

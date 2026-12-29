@@ -102,6 +102,13 @@ extension Block {
         block.place = nil
         return block
     }
+
+    /// As far in as its container was, or a toggle that held that would be cut in two.
+    fileprivate func unplaced(indent: Int) -> Block {
+        var block = unplaced
+        if indent > 0 { block.indent = min(block.indent + indent, Block.maxIndent) }
+        return block
+    }
 }
 
 /// Goes between the two ways of writing down blocks that hold others.
@@ -139,7 +146,7 @@ public enum BlockTree {
             guard block.kind.isContainer else { result.append(block); continue }
             let known = parts[block.id] ?? [], found = inside[block.id] ?? [:]
             guard known.count >= block.kind.fewestParts else {
-                result += known.flatMap { found[$0] ?? [] }.map(\.unplaced)
+                result += known.flatMap { found[$0] ?? [] }.map { $0.unplaced(indent: block.indent) }
                 continue
             }
             block.contents = known.flatMap { part in found[part] ?? [Block(id: filler(block.id, part, taken)).placed(in: block.id, part)] }
@@ -165,7 +172,7 @@ public enum BlockTree {
     /// The same blocks with none inside another, for somewhere that can't have containers.
     public static func dissolve(_ blocks: [Block]) -> [Block] {
         guard blocks.contains(where: { $0.kind.isContainer || $0.props["in"] != nil }) else { return blocks }
-        return blocks.flatMap { block in block.kind.isContainer ? kept(block.contents) : [block.unplaced] }
+        return blocks.flatMap { block in block.kind.isContainer ? kept(block.contents, indent: block.indent) : [block.unplaced] }
     }
 
     /// Worked out from where it goes, so two devices that fill the same gap fill it with the same block.
@@ -207,11 +214,12 @@ public enum BlockTree {
         guard !moved.isEmpty else { return tree }
 
         /// Without the indent they had where they came from, or as much of it as makes sense.
-        func set(in most: Int) -> [Block] {
-            let step = min(most - moved[0].indent, 0)
+        func set(in most: Int, least: Int = 0) -> [Block] {
+            var step = min(most - moved[0].indent, 0)
+            step += max(least - max((moved.map(\.indent).min() ?? 0) + step, 0), 0)
             return moved.map { block in
                 var block = block
-                block.indent = max(block.indent + step, 0)
+                block.indent = min(max(block.indent + step, 0), Block.maxIndent)
                 return block
             }
         }
@@ -222,7 +230,7 @@ public enum BlockTree {
             if case .after = spot { isAfter = true }
             if let index = result.firstIndex(where: { $0.id == id }) {
                 let place = index + (isAfter ? 1 : 0)
-                result.insert(contentsOf: set(in: place > 0 ? result[place - 1].indent + 1 : 0), at: place)
+                result.insert(contentsOf: set(in: place > 0 ? result[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: result)), at: place)
             } else if let outer = result.firstIndex(where: { $0.contents.contains { $0.id == id } }),
                       let part = result[outer].contents.first(where: { $0.id == id })?.place?.part {
                 var blocks = result[outer].contents(of: part)
@@ -232,7 +240,7 @@ public enum BlockTree {
                     break
                 }
                 let place = blocks.firstIndex { $0.id == id }! + (isAfter ? 1 : 0)
-                blocks.insert(contentsOf: dissolve(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0)), at: place)
+                blocks.insert(contentsOf: dissolve(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: blocks))), at: place)
                 result[outer].setContents(blocks, of: part)
             } else { return tree }
         case .leftOf(let id), .rightOf(let id):
@@ -246,6 +254,7 @@ public enum BlockTree {
             }
             var columns = Block.columns(2), sides = [target, dissolve(set(in: 0))]
             if case .leftOf = spot { sides.reverse() }
+            columns.indent = leastIndent(at: index, in: result)
             for (part, blocks) in zip(columns.parts, sides) { columns.setContents(blocks, of: part.id) }
             result.replaceSubrange(index..<end, with: [columns])
         case .part(let id, let place):
@@ -255,6 +264,17 @@ public enum BlockTree {
         }
         for id in left { neaten(id, in: &result) }
         return result
+    }
+
+    /// How far in blocks have to be to go in at a place without cutting a toggle in two.
+    static func leastIndent(at place: Int, in blocks: [Block]) -> Int {
+        guard blocks.indices.contains(place) else { return 0 }
+        var indent = blocks[place].indent
+        for block in blocks[..<place].reversed() where block.indent < indent {
+            if block.kind == .toggle { return min(block.indent + 1, Block.maxIndent) }
+            indent = block.indent
+        }
+        return 0
     }
 
     /// Takes blocks away, wherever they are. As with `move`, a part they leave empty goes too.
@@ -286,15 +306,15 @@ public enum BlockTree {
     /// - Parameter leavingOne: Whether to leave an empty block if that's all there was.
     public static func takeApart(_ id: UUID, in tree: inout [Block], leavingOne: Bool = true) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }
-        var blocks = kept(tree[index].contents)
+        var blocks = kept(tree[index].contents, indent: tree[index].indent)
         if blocks.isEmpty, leavingOne || tree.count == 1 { blocks = [tree[index].contents.first?.unplaced ?? Block()] }
         tree.replaceSubrange(index...index, with: blocks)
     }
 
     /// Without the empty blocks that only kept a part from being empty.
-    private static func kept(_ contents: [Block]) -> [Block] {
+    private static func kept(_ contents: [Block], indent: Int) -> [Block] {
         let parts = Dictionary(grouping: contents) { $0.place?.part }
-        return contents.filter { !$0.isBlank || (parts[$0.place?.part]?.count ?? 0) > 1 }.map(\.unplaced)
+        return contents.filter { !$0.isBlank || (parts[$0.place?.part]?.count ?? 0) > 1 }.map { $0.unplaced(indent: indent) }
     }
 }
 

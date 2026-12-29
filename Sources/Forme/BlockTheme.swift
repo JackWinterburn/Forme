@@ -21,6 +21,9 @@ public struct BlockTheme {
     /// The widest a line gets, so long ones stay easy to read.
     public var columnWidth: CGFloat = 720
 
+    /// Whether there are buttons around the blocks, which there aren't on paper.
+    var hasControls = true
+
     public init() {}
 
     /// This theme with a document's own settings on top.
@@ -90,7 +93,7 @@ public struct BlockTheme {
     static func inset(_ kind: BlockKind, indent: Int) -> CGFloat {
         CGFloat(indent) * indentStep + {
             switch kind {
-            case .bullet, .numbered, .todo: indentStep
+            case .bullet, .numbered, .todo, .toggle: indentStep
             case .quote: 16
             case .code: boxPadding
             case .callout: boxPadding + calloutIcon
@@ -111,10 +114,10 @@ public struct BlockTheme {
         case .heading2: style.paragraphSpacingBefore = 14
         case .heading3: style.paragraphSpacingBefore = 9
         case .heading4: style.paragraphSpacingBefore = 6
-        case .bullet, .numbered, .todo: style.paragraphSpacing = 5
+        case .bullet, .numbered, .todo, .toggle: style.paragraphSpacing = 5
         case .code, .callout:
             style.tailIndent = -Self.boxPadding
-            style.paragraphSpacingBefore = Self.boxPadding
+            style.paragraphSpacingBefore = Self.boxPadding + (kind == .code ? codeHeader : 0)
             style.paragraphSpacing = Self.boxPadding + 10
         case _ where !kind.isText: style.lineHeightMultiple = 1
         default: break

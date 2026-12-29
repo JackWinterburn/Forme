@@ -192,8 +192,30 @@ Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout 
 
 Only folding hides things. If an edit puts blocks that were in sight under a folded heading, the heading unfolds. Moving a folded heading takes its section along, and moves past whole sections.
 
+A toggle folds in the same way. It's a block of words whose contents are the blocks after it that are indented further. `BlockSections` goes through the blocks and says which headings and toggles each comes under. What's in a toggle stays in it: a heading in one ends where the toggle does, and doesn't end the section that the toggle is in.
+
+So that a toggle isn't cut in two, blocks put in or dropped among its contents are indented to match. An open one with nothing in it has an attribute, `.hollow`, which keeps room beneath it for a hint. Like the list numbers, it's worked out and not saved.
+
+## Code
+
+The language is the block's `language` prop. Without one it's plain text, and is stored as it was before there were languages. A name this version doesn't know is kept.
+
+The colours aren't in the text. `CodeLanguage.tokens` says which parts are what, and `BlockFragment` uses that only when it draws a line. Thousands of coloured words in one paragraph take TextKit over a second to lay out, and this takes no longer than plain text. `CodePainter` remembers the last reading of each block.
+
+The space above for the buttons is only on screen (`BlockTheme.hasControls`), so a PDF is laid out as if they weren't there.
+
+## Menus at the caret
+
+`PickMenu` is a list that narrows as you type. The slash menu, dates and emoji are each a small subclass that says what matches. While one has nothing to offer it's out of sight and leaves Return, Tab, Esc and the arrows alone, so an ordinary `@` or `:` isn't in the way.
+
+## Dates
+
+A date is ordinary words with a `TextStyle`, `.date(_)`, that holds the day: `date:2027-01-05`, with a time if it has one, and no time zone. An older version keeps a style it doesn't know and shows the words. A link would have been opened by it as an address.
+
+Changing the words by hand makes them ordinary words again, as they may no longer say what the style does. HTML has `<time datetime>`, and Markdown only the words.
+
 ## Limits
 
 - A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
-- Code isn't coloured.
+- `@` and `:` don't offer dates and emoji in a table's cells.

@@ -25,7 +25,9 @@ public enum BlockCommand: Hashable, Sendable {
     case addImage
     case selectBlock
     case addBlock
-    /// Hides or shows what's under a heading.
+    /// Offers dates, or emoji, to put in at the caret.
+    case date, emoji
+    /// Hides or shows what's under a heading or in a toggle.
     case fold
     /// Changes the table with the caret in it.
     case table(TableCommand)
@@ -40,9 +42,9 @@ public enum BlockCommand: Hashable, Sendable {
     case undo, redo
 
     /// The kinds on offer, in order.
-    public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
+    public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .toggle, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .turnInto(.equation), .inlineEquation, .turnInto(.template)] + (2...4).map(columns)
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .turnInto(.equation), .inlineEquation, .turnInto(.template), .date, .emoji] + (2...4).map(columns)
 
     /// Containers don't go in one another, so these aren't offered there.
     var makesContainer: Bool { if case .columns = self { true } else { false } }
@@ -68,6 +70,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.todo): "To-do list"
         case .turnInto(.bullet): "Bulleted list"
         case .turnInto(.numbered): "Numbered list"
+        case .turnInto(.toggle): "Toggle list"
         case .turnInto(.quote): "Quote"
         case .turnInto(.callout): "Callout"
         case .turnInto(.code): "Code"
@@ -89,6 +92,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .addImage: "Image"
         case .selectBlock: "Select block"
         case .addBlock: "Add a block"
+        case .date: "Date"
+        case .emoji: "Emoji"
         case .fold: "Fold section"
         case .table(let command): command.title
         case .columns(let count): "\(count) columns"
@@ -133,6 +138,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.todo): "checklist"
         case .turnInto(.bullet): "list.bullet"
         case .turnInto(.numbered): "list.number"
+        case .turnInto(.toggle): "arrowtriangle.right.square"
         case .turnInto(.quote): "text.quote"
         case .turnInto(.callout): "lightbulb"
         case .turnInto(.code): "curlybraces"
@@ -154,6 +160,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .addImage: "photo"
         case .selectBlock: "selection.pin.in.out"
         case .addBlock: "plus"
+        case .date: "calendar"
+        case .emoji: "face.smiling"
         case .fold: "chevron.down"
         case .table(let command): command.symbol
         case .columns(2): "rectangle.split.2x1"
@@ -177,7 +185,10 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.todo): ["todo", "checkbox", "task", "checklist"]
         case .turnInto(.bullet): ["ul", "points", "unordered"]
         case .turnInto(.numbered): ["ol", "ordered"]
+        case .turnInto(.toggle): ["collapse", "fold", "details", "expand"]
         case .turnInto(.callout): ["note", "info", "box"]
+        case .date: ["today", "tomorrow", "yesterday", "now", "time", "calendar", "day"]
+        case .emoji: ["smiley", "emoticon"]
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
         case .turnInto(.table): ["grid", "columns", "rows"]
         case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
@@ -200,10 +211,13 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.todo): "[]"
         case .turnInto(.bullet): "-"
         case .turnInto(.numbered): "1."
+        case .turnInto(.toggle): ">>"
         case .turnInto(.quote): ">"
         case .turnInto(.code): "```"
         case .turnInto(.divider): "---"
         case .turnInto(.equation): "$$"
+        case .date: "@"
+        case .emoji: ":"
         case .insert(let insert): insert.typed
         default: nil
         }

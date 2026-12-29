@@ -76,11 +76,14 @@ extension BlockTextView {
     /// taken away.
     private func put(_ source: String, over range: NSRange, name: String? = "Equation") {
         let start = range.location - paragraph(at: range.location).location, isEmpty = Equation(InlineEquation.tidied(source)).isEmpty
-        edit(NSRange(location: range.location, length: 0), name: name) { blocks in
-            let old = blocks[0].text.slice(start..<(start + range.length)).runs.first
-            let styles = (old?.styles ?? stylesAtCaret.styles).subtracting([.equation, .code]), new = isEmpty ? RichText() : RichText([.equation(source, styles, link: old?.link)])
-            blocks[0].text = blocks[0].text.replacing(start..<(start + range.length), with: new)
-            return Selection(blocks[0].id, start + new.length)
+        history.group(name) {
+            loosenDates(cutBy: range)
+            edit(NSRange(location: range.location, length: 0), name: name) { blocks in
+                let old = blocks[0].text.slice(start..<(start + range.length)).runs.first
+                let styles = (old?.styles ?? stylesAtCaret.styles).subtracting([.equation, .code]).withoutDate, new = isEmpty ? RichText() : RichText([.equation(source, styles, link: old?.link)])
+                blocks[0].text = blocks[0].text.replacing(start..<(start + range.length), with: new)
+                return Selection(blocks[0].id, start + new.length)
+            }
         }
     }
 

@@ -10,7 +10,7 @@ extension BlockTextView {
 
     /// What's selected, as blocks. Part of one block is just its words.
     var selectedBlocks: [Block] {
-        let range = editable(selectedRange)
+        let range = takingFolded(selectedRange)
         guard range.length > 0 else { return [] }
         var blocks = BlockText.blocks(in: textStorage.attributedSubstring(from: range))
         let isPart = blocks.count == 1 && range.length < paragraph(at: range.location).length - 1
@@ -48,7 +48,9 @@ extension BlockTextView {
 
     override func cut(_ sender: Any?) {
         copy(sender)
-        deleteSelection()
+        // What was copied out of sight goes too.
+        let range = takingFolded(selectedRange)
+        if range.length > 0 { join(range, inserting: RichText()) }
     }
 
     override func paste(_ sender: Any?) {

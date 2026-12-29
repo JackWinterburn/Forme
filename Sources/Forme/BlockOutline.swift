@@ -66,6 +66,7 @@ public final class BlockOutline {
 extension BlockTextView {
     /// Most typing has nothing to do with the headings, and then they aren't read again.
     func replaced(_ location: Int, _ old: NSAttributedString, with new: NSAttributedString) {
+        if !hollowsAreStale, concernsToggles(old, new) { hollowsAreStale = true }
         guard !outlineIsStale else { return }
         // Typing in a column changes the whole of the columns, as far as this text knows.
         if let before = container(old), let after = container(new), before.id == after.id, listed(before) == listed(after) { return }

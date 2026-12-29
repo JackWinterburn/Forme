@@ -330,6 +330,124 @@ struct EquationTests {
         }
     }
 
+    // MARK: Beside dates, emoji, code and toggles
+
+    @Test func typedBesideTheOtherMarks() {
+        let today = DateStamp(.now).words()
+        for (typed, expected) in [
+            ("@tod\n $x$", [today, " ", "=$x$"]), ("$x$ @tod\n", ["=$x$", " ", today]), ("$x$ :rocket: $y$", ["=$x$", " 🚀 ", "=$y$"]),
+            ("$a :be$ c", ["=$a :be$", " c"]), ("@$x$ b", ["@", "=$x$", " b"]), ("$x$: b", ["=$x$", ": b"]), (":$x$", [":", "=$x$"]), ("me@$5 and $6", ["me@$5 and $6"]),
+        ] {
+            let typist = Typist([Block()])
+            typist.type(typed)
+            #expect(runs(typist) == expected && !typist.view.isPicking, "\(typed): \(runs(typist))")
+            typist.check()
+            while typist.editor.state.canUndo { typist.editor.run(.undo) }
+            #expect(typist.view.blocks[0].text.isEmpty, "\(typed)")
+        }
+    }
+
+    /// `$x^2$5 January 2027$y$ z`, with the date from 5 to 19.
+    private func dated() -> Typist {
+        let stamp = DateStamp("2027-01-05")!
+        return Typist([Block(.paragraph, RichText([.equation("x^2"), .init("5 January 2027", [.date(stamp)]), .equation("y"), .init(" z")]))])
+    }
+
+    private func dates(_ typist: Typist) -> Int { typist.view.blocks[0].text.runs.filter { $0.styles.date != nil }.count }
+
+    @Test func deletedBesideADate() {
+        let typist = dated(), whole = runs(typist)
+        typist.caret(0, 22)
+        typist.delete()
+        #expect(runs(typist) == ["=$x^2$", "5 January 2027", " z"] && dates(typist) == 1)
+        typist.delete()
+        #expect(runs(typist) == ["=$x^2$", " z"])
+        typist.delete()
+        #expect(runs(typist) == [" z"])
+        for _ in 0..<3 { typist.editor.run(.undo) }
+        #expect(runs(typist) == whole && dates(typist) == 1)
+        // From the middle of the date to the middle of the formula after it.
+        typist.view.selectedRange = NSRange(location: 7, length: 13)
+        #expect(typist.view.selectedRange == NSRange(location: 7, length: 15))
+        typist.delete()
+        #expect(runs(typist) == ["=$x^2$", "5 z"] && dates(typist) == 0, "\(runs(typist))")
+        typist.editor.run(.undo)
+        #expect(runs(typist) == whole && dates(typist) == 1)
+        typist.check()
+    }
+
+    @Test func typedAndCopiedBesideADate() {
+        let typist = dated(), whole = typist.view.blocks[0].text
+        for place in [5, 19] {
+            typist.caret(0, place)
+            typist.type("q")
+            #expect(dates(typist) == 1 && typist.view.blocks[0].text.runs.compactMap(\.equations).count == 2 && typist.view.blocks[0].text.runs.contains { $0.text == "q" && $0.styles.isEmpty }, "\(place)")
+            typist.editor.run(.undo)
+        }
+        #expect(typist.view.blocks[0].text == whole)
+        typist.caret(0, 0, to: (0, 22))
+        let copied = typist.view.selectedBlocks
+        #expect(HTML.read(HTML.write(copied)).map(\.text) == copied.map(\.text))
+        typist.caret(0, 24)
+        typist.view.insert(copied)
+        #expect(dates(typist) == 2 && typist.view.blocks[0].text.runs.compactMap(\.equations).count == 4)
+        typist.check()
+    }
+
+    @Test func madeOfPartOfADate() {
+        let typist = dated()
+        typist.caret(0, 5, to: (0, 6))
+        typist.editor.run(.inlineEquation)
+        #expect(typist.view.blocks[0].text.runs.first?.equations == ["x^2", "5"] && dates(typist) == 0, "\(runs(typist))")
+        #expect(typist.view.blocks[0].text.runs.allSatisfy { $0.styles.date == nil })
+        typist.editor.run(.undo)
+        #expect(dates(typist) == 1)
+        typist.check()
+    }
+
+    @Test func dollarsInCodeStayDollars() {
+        let typist = Typist()
+        typist.type("```bash\necho $x$ $HOME\n$$")
+        #expect(typist.page == ["` echo $x$ $HOME\n$$|"] && typist.view.blocks[0].language == "bash" && typist.view.equationEditor == nil)
+        #expect(typist.view.blocks[0].text.runs.count == 1)
+        typist.view.layoutIfNeeded()
+        let fragment = typist.view.visibleBlocks()[0].fragment
+        #expect(fragment.writtenLines.allSatisfy { $0.attributedString.string.contains("$") })
+        // A formula in what becomes code is its source, a character at a time.
+        let turned = dated()
+        turned.caret(0, 0)
+        turned.editor.run(.turnInto(.code))
+        turned.view.selectedRange = NSRange(location: 2, length: 0)
+        #expect(turned.view.selectedRange.location == 2, "\(turned.view.selectedRange)")
+        turned.type("$")
+        #expect(turned.page[0].hasPrefix("` $x$|^2$"), "\(turned.page)")
+        turned.check()
+    }
+
+    @Test func foldAwayInAToggle() throws {
+        let typist = Typist([Block(.toggle, RichText([.equation("x")])), Block(indent: 1), Block(.paragraph, "after")]), view = typist.view
+        typist.caret(1, 0)
+        typist.type("$$")
+        try finish(typist, "y^2")
+        let index = try #require(view.blocks.firstIndex { $0.kind == .equation }), id = view.blocks[index].id
+        #expect(index == 1 && view.blocks[1].indent == 1 && view.blocks.last?.text.plain == "after")
+        view.layoutIfNeeded()
+        #expect(view.embedViews[id]?.view.isHidden == false)
+        view.toggleFold(view.blocks[0].id)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        #expect(view.foldedAway.contains(id) && view.embedViews[id].map(\.view.isHidden) ?? true)
+        #expect(runs(typist) == ["=$x$"])
+        view.toggleFold(view.blocks[0].id)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        #expect(view.foldedAway.isEmpty && view.embedViews[id]?.view.isHidden == false)
+        view.editEquation(id)
+        try finish(typist, "")
+        #expect(view.blocks[1].kind == .paragraph && view.blocks[1].indent == 1)
+        typist.check()
+    }
+
     // MARK: Writing one
 
     @Test func theEditorHelps() {
