@@ -42,6 +42,7 @@ extension BlockEditorHost {
             autoscroll = nil
             guard let drag else { return }
             self.drag = nil
+            hover(over: nil)
             dropLine.isHidden = true
             UIView.animate(withDuration: 0.15) { drag.ghost.alpha = 0 } completion: { _ in drag.ghost.removeFromSuperview() }
             if pan.state == .ended { finish(drag) }
@@ -80,21 +81,48 @@ extension BlockEditorHost {
 
     /// What letting go here would do, and the line that says so. Nil for nothing.
     private func drop(for drag: BlockDrag) -> (drop: BlockDrag.Drop, guide: CGRect)? {
-        let point = drag.point
+        let point = drag.point, hoveredBefore = hoveredTab?.part
+        defer { if hoveredBefore != nil, !isOverTab(point) { hover(over: nil) } }
         let under = text.onScreen.first { let frame = frame(of: $0.fragment, in: text); return point.y >= frame.minY && point.y <= frame.maxY }
         if let under, let parts = text.embedViews[under.info.id]?.view as? PartsView {
             let area = parts.convert(parts.bounds, to: overlay)
             // Near its top and bottom, above it and below it.
+            if let tabs = parts as? TabsView, let tab = tabs.tab(at: parts.convert(point, from: overlay)), !drag.ids.contains(parts.block.id) {
+                hover(over: (tabs, tab.part))
+                // At the end of that tab, without having to open it.
+                guard let last = parts.block.contents(of: tab.part).last(where: { !drag.ids.contains($0.id) }) else { return nil }
+                return (.side(.after(last.id)), tabs.convert(CGRect(x: tab.frame.minX, y: tab.frame.maxY, width: tab.frame.width, height: 3), to: overlay))
+            }
             if point.y > area.minY + 6, point.y < area.maxY - 6 {
                 if let side = side(of: parts, for: drag) { return side.spot.map { (.side($0), side.guide) } }
                 let inner = parts.convert(point, from: overlay)
                 let target = parts.shownTexts.min { gap($0.frame, inner) < gap($1.frame, inner) }
                 return target.flatMap { line(in: $0, for: drag) }
             }
-        } else if let under, canGoBeside, under.info.kind != .columns, !drag.ids.contains(under.info.id), let side = side(of: under, for: drag) {
+        } else if let under, canGoBeside, !under.info.kind.isContainer, !drag.ids.contains(under.info.id), let side = side(of: under, for: drag) {
             return side
         }
         return line(in: text, for: drag)
+    }
+
+    private func isOverTab(_ point: CGPoint) -> Bool {
+        text.embedViews.values.contains { entry in (entry.view as? TabsView).map { !$0.isHidden && $0.tab(at: $0.convert(point, from: overlay)) != nil } == true }
+    }
+
+    /// Opens the tab a drag has been over for a moment, so the block can go where it should in it.
+    private func hover(over tab: (view: TabsView, part: String)?) {
+        guard tab?.part != hoveredTab?.part else { return }
+        hoveredTab?.work.cancel()
+        hoveredTab = nil
+        guard let tab, tab.view.open != tab.part else { return }
+        let id = tab.view.block.id, part = tab.part
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, drag != nil else { return }
+            text.open(tab: part, of: id, takingCaret: true)
+            updateDrag()
+        }
+        hoveredTab = (part, work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     private func gap(_ frame: CGRect, _ point: CGPoint) -> CGFloat {

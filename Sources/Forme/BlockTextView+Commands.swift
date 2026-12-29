@@ -38,6 +38,11 @@ extension BlockTextView {
             if !isFirstResponder { _ = becomeFirstResponder() }
             if command == .date { openDates(at: selectedRange.location) } else { openEmoji(at: selectedRange.location) }
         case .columns(let count): insertColumns(count)
+        case .tabs: insertTabs()
+        case .tab(let command): runTabs(command)
+        case .synced: insertSynced()
+        case .sync: sync(family(of: range))
+        case .syncedBlock(let command): runSynced(command)
         case .putBeside: putBeside(family(of: range))
         case .column(let command): runColumns(command)
         case .insert(let insert): if let editor { insert.action(editor) }
@@ -226,7 +231,9 @@ extension BlockTextView {
     private func put(_ new: [Block]) {
         let caret = editable(selectedRange).location, offset = caret - paragraph(at: caret).location
         let taken = Set(BlockTree.flatten(root.blocks).map(\.id))
-        var new = new.map { $0.renewed(where: taken.contains) }
+        // What's in a synced block goes by other ids than it would outside.
+        let synced = container?.block.syncedID != nil ? container?.block.id : nil
+        var new = new.map { block in (synced.map(block.crossing) ?? block).renewed(where: taken.contains) }
         // Among what's in a toggle they become part of it, or they would cut it in two.
         let further = leastIndent(at: caret) - (new.map(\.indent).min() ?? 0)
         if further > 0 { for index in new.indices { new[index].indent = min(new[index].indent + further, Block.maxIndent) } }
@@ -401,6 +408,7 @@ extension BlockTextView {
             case .right: key(edge.input, [], #selector(edgeRight))
             }
         }
+        if container?.block.kind == .tabs { commands += [key("\t", .control, #selector(nextTab)), key("\t", [.control, .shift], #selector(previousTab))] }
         if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap(\.command.keyCommand) }
         return commands + (super.keyCommands ?? [])
     }
@@ -421,6 +429,8 @@ extension BlockTextView {
     private func indentOrPick() { if isPicking { picking?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
     @objc private func escapePressed() { if isPicking { closeSlash() } else { run(.selectBlock) } }
+    @objc private func nextTab() { runTabs(.next) }
+    @objc private func previousTab() { runTabs(.previous) }
     @objc private func edgeUp() { goPastEdge(.up) }
     @objc private func edgeDown() { goPastEdge(.down) }
     @objc private func edgeLeft() { goPastEdge(.left) }
@@ -477,7 +487,7 @@ extension BlockTextView {
     }
 
     func openSlash(at start: Int, typed: Bool) {
-        open(SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }, at: start)
+        open(SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, allowsSynced: editor?.allowsSynced ?? true, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }, at: start)
     }
 
     func openEmoji(at start: Int, trigger: String = "") {

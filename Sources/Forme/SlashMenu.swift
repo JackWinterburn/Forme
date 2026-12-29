@@ -8,9 +8,9 @@ final class SlashMenu: PickMenu {
     private(set) var shown: [BlockCommand]
 
     /// `wasTyped` if it was opened by typing "/", so there's a slash to take away again.
-    init(wasTyped: Bool, theme: BlockTheme, canAddImages: Bool, isPart: Bool = false, inserts: [BlockInsert], onPick: @escaping (BlockCommand) -> Void) {
+    init(wasTyped: Bool, theme: BlockTheme, canAddImages: Bool, isPart: Bool = false, allowsSynced: Bool = true, inserts: [BlockInsert], onPick: @escaping (BlockCommand) -> Void) {
         self.onPick = onPick
-        everything = BlockCommand.insertable.filter { ($0 != .addImage || canAddImages) && !(isPart && $0.makesContainer) } + inserts.map(BlockCommand.insert)
+        everything = BlockCommand.insertable.filter { ($0 != .addImage || canAddImages) && !(isPart && $0.makesContainer) && ($0 != .synced || allowsSynced) } + inserts.map(BlockCommand.insert)
         shown = everything
         super.init(trigger: wasTyped ? "/" : "", theme: theme, name: "slashMenu")
         rebuild()

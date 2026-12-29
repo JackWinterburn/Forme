@@ -18,6 +18,8 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Dates and emoji:** `@friday` or `@3 March`, and `:rocket`
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Columns:** drag a block to the side of another, or choose "2 columns" from the `/` menu. Drag the gap to change the widths. On a narrow screen they go one under another.
+- **Tabs:** choose "Tabs" from the `/` menu for named tabs that each hold blocks. PDFs, Markdown and HTML have all of them, one after another.
+- **Synced blocks:** the same blocks in several places, in one document or many. A change in one is in all of them. To share them between documents, give each editor the same `SyncedBlocks` and save what it says is `unsaved`.
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
 - **Bookmarks:** a link as a card, with the page's title, description and picture
 - **Files:** any file, opened with Quick Look. PDFs can be read in place, and audio and video played there.

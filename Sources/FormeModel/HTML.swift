@@ -68,7 +68,7 @@ public enum HTML {
                 result += "<div style=\"display:flex;gap:24px\">" + zip(block.parts, block.columnWidths).map { part, width in
                     "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id), anchors, image))</div>"
                 }.joined() + "</div>"
-            case _ where block.kind.isContainer: result += block.parts.map { write(block.contents(of: $0.id), anchors, image) }.joined()
+            case _ where block.kind.isContainer: result += write(block.writtenOut, anchors, image)
             default: result += "<p\(style)>\(text)</p>"
             }
         }

@@ -72,6 +72,8 @@ final class BlockEditorHost: UIView {
     private weak var menuText: BlockTextView?
     var drag: BlockDrag?
     var autoscroll: CADisplayLink?
+    /// The tab a drag has stopped over, which opens after a moment.
+    var hoveredTab: (part: String, work: DispatchWorkItem)?
     let rail: ContentsRail
 
     private func inset() {
@@ -193,7 +195,7 @@ final class BlockEditorHost: UIView {
         // The margin belongs to the first of them. Between two is where they're resized.
         let inner = parts.convert(point, from: overlay)
         let part = parts.shownTexts.first { $0.frame.insetBy(dx: 0, dy: -8).contains(CGPoint(x: max(inner.x, 0), y: inner.y)) }
-        return part.flatMap { nearest(point.y, in: $0)?.info.id }
+        return part.flatMap { nearest(point.y, in: $0)?.info.id } ?? (parts.isEdge(inner) ? block.info.id : nil)
     }
 
     private func nearest(_ y: CGFloat, in text: BlockTextView) -> (info: BlockInfo, fragment: BlockFragment, location: Int)? {
@@ -254,17 +256,23 @@ final class BlockEditorHost: UIView {
         children += text.linkOptions(handled)
         children += own + text.appActions(whole)
         children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
-        children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }
+        children.append(UIMenu(options: .displayInline, children: columns(for: text, whole)))
         children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))
         return UIMenu(children: children)
     }
 
-    /// What there is about columns in a block's options.
+    /// What there is about the container a block is in, in its options.
     private func columns(for text: BlockTextView, _ range: NSRange) -> [UIMenuElement] {
         func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
             UIAction(title: command.title, image: command.image, attributes: attributes) { [weak text] _ in text?.run(command) }
         }
-        guard text.container?.block.kind == .columns else { return text.canPutBeside(range) ? [action(.putBeside)] : [] }
+        if let container = text.container, container.block.kind == .tabs, let part = container.part(of: text) {
+            return [UIMenu(title: "Tabs", image: BlockCommand.tabs.image, children: text.tabMenu(container.block.id, part, inTab: true))]
+        }
+        if let container = text.container, container.block.kind == .synced {
+            return [UIMenu(title: "Synced block", image: BlockCommand.synced.image, children: text.syncedMenu(container.block.id, inside: true))]
+        }
+        guard text.container?.block.kind == .columns else { return (text.canSync(range) ? [action(.sync)] : []) + (text.canPutBeside(range) ? [action(.putBeside)] : []) }
         return [UIMenu(title: "Columns", image: BlockCommand.columns(2).image, children: [[ColumnCommand.moveLeft, .moveRight, .moveOut], [.add, .even, .duplicate], [.takeApart, .delete]].map { group in
             UIMenu(options: .displayInline, children: group.map { action(.column($0), text.canRun($0) ? $0 == .delete ? .destructive : [] : .disabled) })
         })]

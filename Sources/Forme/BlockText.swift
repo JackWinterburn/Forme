@@ -74,6 +74,8 @@ struct BlockText {
     var embeds: [BlockKind: BlockEmbed]
     /// Whether a heading's section is folded away, for measuring what's left.
     var isFolded: @MainActor (UUID) -> Bool = { _ in false }
+    /// Which of some tabs is on show.
+    var openTab: @MainActor (Block) -> String? = { $0.parts.first?.id }
     var isPrinting = false
     /// The document's headings, for the embeds that are made from them.
     let outline = BlockOutline()
@@ -92,6 +94,8 @@ struct BlockText {
         .image: ImageEmbed(),
         .table: TableEmbed(),
         .columns: ColumnsEmbed(),
+        .tabs: TabsEmbed(),
+        .synced: SyncedEmbed(),
         .contents: ContentsEmbed(),
         .equation: EquationEmbed(),
         .bookmark: BookmarkEmbed(),

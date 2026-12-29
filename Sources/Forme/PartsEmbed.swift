@@ -31,6 +31,9 @@ extension PartsEmbed {
     var isInteractive: Bool { true }
     func printed(_ block: Block) -> [Block]? { nil }
 
+    /// Room above a part with something close over it. The panel of code or a callout that comes first reaches above its words.
+    static func headroom(_ blocks: [Block]) -> CGFloat { [.code, .callout].contains(blocks.first?.kind) ? BlockTheme.boxPadding : 0 }
+
     func makeView(_ block: Block, editor: BlockEditor) -> UIView { PartsView(block, editor, self) }
     func update(_ view: UIView, _ block: Block, editor: BlockEditor) { (view as? PartsView)?.show(block) }
     func focus(_ view: UIView) -> Bool { (view as? PartsView)?.focus(atEnd: false) ?? false }
@@ -112,6 +115,14 @@ enum PartHeights {
     private static let nobody = UUID()
 
     static func forget() { (known, lately) = ([:], []) }
+
+    /// Measures without anything that's remembered, and leaves that as it was. For checking it against.
+    static func afresh<T>(_ body: () -> T) -> T {
+        let kept = (known, lately)
+        defer { (known, lately) = kept }
+        forget()
+        return body()
+    }
 
     static func height(of blocks: [Block], width: CGFloat, _ format: BlockText) -> CGFloat {
         let hidden = format.hidden(in: blocks), hollow = format.hollow(in: blocks), fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)

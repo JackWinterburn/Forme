@@ -81,6 +81,12 @@ public final class BlockEditor {
     @ObservationIgnored private(set) var format: BlockText
     /// The document's own settings, such as its font. Change them with `set`.
     public private(set) var settings: DocumentSettings
+    /// The synced blocks it shows. Give several editors the same, and they're the same in all of them.
+    public let synced: SyncedBlocks
+    /// Off while a template button is changed, whose blocks are only there to be copied.
+    @ObservationIgnored var allowsSynced = true
+    /// Your app's entries in a synced block's menu, such as the other documents it's in.
+    @ObservationIgnored public var syncedActions: (UUID) -> [UIAction] = { _ in [] }
     @ObservationIgnored private let device: String
     @ObservationIgnored private var saved: BlockDocument
     @ObservationIgnored private var isStale = false
@@ -96,16 +102,29 @@ public final class BlockEditor {
     /// - Parameters:
     ///   - device: A short name that is always the same on this device and never the same on another. Merging relies on it.
     ///   - embeds: Views for your own kinds of block.
-    public init(_ document: BlockDocument, device: String, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:]) {
+    ///   - synced: The synced blocks, for them to be the same in other documents too.
+    public init(_ document: BlockDocument, device: String, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], synced: SyncedBlocks? = nil) {
         self.device = device
+        let synced = synced ?? SyncedBlocks(device: device)
+        var document = document
+        synced.settle(&document)
+        self.synced = synced
         baseTheme = theme
         saved = document
         settings = document.settings
         format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
         format.isFolded = { [weak self] id in self?.view?.folded.contains(id) == true }
+        format.openTab = { [weak self] block in
+            let parts = block.parts.map(\.id)
+            return self?.openTabs[block.id].flatMap { parts.contains($0) ? $0 : nil } ?? parts.first
+        }
         view = BlockTextView(self)
         media.attach(self)
         view.load(document.blocks)
+        synced.watch(self) { [weak self] id in
+            guard let self, let blocks = synced.document(id)?.blocks else { return }
+            view.showSynced(id, blocks)
+        }
     }
 
     /// The document as it stands.
@@ -113,6 +132,7 @@ public final class BlockEditor {
         if isStale {
             isStale = false
             saved.update(to: view.blocks, by: device)
+            synced.settle(&saved, by: self)
         }
         return saved
     }
@@ -122,7 +142,8 @@ public final class BlockEditor {
     /// Brings in a copy changed elsewhere. What's been written here since is kept, and so is the caret's place.
     public func merge(_ other: BlockDocument) {
         let mine = document
-        let merged = BlockDocument.merge(mine, other)
+        var merged = BlockDocument.merge(mine, other)
+        synced.settle(&merged, by: self)
         guard merged != mine else { return }
         saved = merged
         if settings != merged.settings { settingsChanged() }
@@ -178,6 +199,15 @@ public final class BlockEditor {
 
     public func block(_ id: UUID) -> Block? { view.block(id) }
 
+    /// Which synced block a block is in, if it's in one.
+    public func syncedID(holding id: UUID) -> UUID? { view.container(of: id).flatMap(view.block)?.syncedID }
+
+    /// The block that had an id once, for a link to it. Making a synced block of it, or undoing that, gives it another.
+    public func current(_ id: UUID) -> UUID? {
+        if view.block(id) != nil { return id }
+        return view.syncedPlaces.lazy.map { (id.crossing($0.id), $0) }.first { inner, place in place.contents.contains { $0.id == inner } }?.0
+    }
+
     /// Takes blocks out of the document as one step, such as when they've been moved to another.
     public func remove(_ ids: Set<UUID>, name: String) { view.remove(ids, name: name) }
 
@@ -187,8 +217,16 @@ public final class BlockEditor {
     /// How many blocks have this source, such as the original of an image and its copies. Those a template button would add count
     /// too.
     public func count(ofSource source: String) -> Int {
-        var count = 0
-        view.eachBlock { info in count += info.block(RichText()).sources.count { $0 == source } }
+        var count = 0, seen: Set<[UUID]> = []
+        BlockText.eachBlock(in: view.textStorage) { info, _ in
+            let block = info.block(RichText()), synced = block.syncedID
+            count += block.sources.count { $0 == source }
+            for inner in block.contents where inner.sources.contains(source) {
+                // A synced block is the same one wherever it's shown.
+                if let synced, !seen.insert([synced, inner.id.crossing(block.id)]).inserted { continue }
+                count += inner.sources.count { $0 == source }
+            }
+        }
         return count
     }
 
@@ -240,7 +278,13 @@ public final class BlockEditor {
         set { view.folded = newValue }
     }
 
-    /// Scrolls to a block, unfolding whatever hides it.
+    /// The tab on show in each set of tabs, by the tabs' block, where it isn't the first. As with `folded`, it isn't part of the
+    /// document. Set it before the document is shown.
+    @ObservationIgnored public var openTabs: [UUID: String] = [:]
+    /// Called when another tab is opened here.
+    @ObservationIgnored public var onOpenTab: (() -> Void)?
+
+    /// Scrolls to a block, unfolding whatever hides it, or opening its tab.
     /// - Parameter flashing: Lights it up for a moment, so it's found at a glance.
     public func reveal(_ id: UUID, flashing: Bool = false) { view.reveal(id, flashing: flashing) }
 
@@ -273,6 +317,9 @@ public final class BlockEditor {
         isStale = true
         onChange?()
     }
+
+    /// Someone else changed a synced block. It isn't a change to this document, though what's saved with it is out of date.
+    func showedSynced() { isStale = true }
 
     func imageURL(_ block: Block) -> URL? { block.source.flatMap(image) }
 }

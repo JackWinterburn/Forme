@@ -75,10 +75,13 @@ final class DocumentSearch: NSObject, UITextSearching {
         resultAggregator.finishedSearching()
     }
 
-    /// In the order they're read: down one column, then the next.
+    /// In the order they're read: down one column, then the next. A synced block that's shown twice is looked through once, as
+    /// changing one place changes both.
     func matches(_ query: String, _ options: NSString.CompareOptions, _ method: UITextSearchOptions.WordMatchMethod) -> [Match] {
         guard let root, !query.isEmpty else { return [] }
-        return BlockTree.flatten(root.blocks).filter(\.kind.isText).flatMap { block in Self.ranges(of: query, in: block.text.plain, options, method).map { Match(block.id, $0) } }
+        var seen: Set<UUID> = []
+        let blocks = root.blocks.filter { $0.syncedID.map { seen.insert($0).inserted } ?? true }
+        return BlockTree.flatten(blocks).filter(\.kind.isText).flatMap { block in Self.ranges(of: query, in: block.text.plain, options, method).map { Match(block.id, $0) } }
     }
 
     static func ranges(of query: String, in words: String, _ options: NSString.CompareOptions, _ method: UITextSearchOptions.WordMatchMethod) -> [NSRange] {
@@ -109,12 +112,19 @@ final class DocumentSearch: NSObject, UITextSearching {
         // It says when a match becomes the one it's at, but not always in what order.
         let style = style == .found && match == current ? .highlighted : style
         marks[match.block, default: [:]][match] = style == .normal ? nil : style
-        if let text = editor?.text(holding: match.block) { mark(match, style, in: text) }
+        if let text = text(marking: match.block) { mark(match, style, in: text) }
     }
 
     func clearAllDecoratedFoundText() {
-        for (id, matches) in marks { if let text = editor?.text(holding: id) { for match in matches.keys { mark(match, .normal, in: text) } } }
+        for (id, matches) in marks { if let text = text(marking: id) { for match in matches.keys { mark(match, .normal, in: text) } } }
         marks = [:]
+    }
+
+    /// The text view that has a block, though it may be in a tab that isn't open.
+    private func text(marking id: UUID) -> BlockTextView? {
+        guard let root else { return nil }
+        if root.range(of: id) != nil { return root }
+        return root.embedViews.values.lazy.compactMap { $0.view as? PartsView }.flatMap(\.texts.values).first { $0.range(of: id) != nil }
     }
 
     /// For a text view that's new, or that has changed.
@@ -240,12 +250,13 @@ extension BlockTextView {
         range(of: match.block).flatMap { NSMaxRange(match.range) < $0.length ? NSRange(location: $0.location + match.range.location, length: match.range.length) : nil }
     }
 
-    /// Unfolds what a block is under, and sees that there's a text view showing it.
+    /// Unfolds what a block is under, opens its tab, and sees that there's a text view showing it.
     func uncover(_ id: UUID) {
         let outer = range(of: id) == nil ? container(of: id) : nil
         if foldedAway.contains(outer ?? id) { unfold(over: outer ?? id) }
         layoutIfNeeded()
         guard let outer else { return }
+        bringForward(id)
         showParts(of: outer)
         guard let text = editor?.text(holding: id) else { return }
         if text.foldedAway.contains(id) { text.unfold(over: id) }

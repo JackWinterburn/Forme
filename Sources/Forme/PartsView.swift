@@ -83,6 +83,10 @@ class PartsView: UIView {
     /// For what goes around the parts.
     func arranged() {}
 
+    /// Whether a point is on something that belongs to the whole of it, such as a row of tabs, so that it's what the handle
+    /// beside it moves.
+    func isEdge(_ point: CGPoint) -> Bool { false }
+
     /// What VoiceOver calls a part.
     func name(of index: Int, among count: Int) -> String { "Part \(index + 1) of \(count)" }
 

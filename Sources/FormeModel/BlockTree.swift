@@ -28,11 +28,13 @@ public struct BlockPlace: Hashable, Sendable {
 
 extension BlockKind {
     /// Kinds with parts that hold other blocks. They never hold one another.
-    public static let containers: Set<BlockKind> = [.columns]
+    public static let containers: Set<BlockKind> = [.columns, .tabs, .synced]
 
     public var isContainer: Bool { Self.containers.contains(self) }
     /// With fewer parts than this it's no use, and its blocks go back to being ordinary ones.
     var fewestParts: Int { self == .columns ? 2 : 1 }
+    /// A column with nothing in it is no use. A tab still has its name.
+    var keepsEmptyParts: Bool { self != .columns }
 }
 
 /// What's in a container. It goes along with the container every time that's copied, compared or measured, which is several times
@@ -106,6 +108,13 @@ extension Block {
     /// The same block and contents under new ids, or only those whose id is `taken`.
     public func renewed(where taken: (UUID) -> Bool = { _ in true }) -> Block {
         var copy = self
+        if kind == .synced {
+            // Another place for the same one. What's in it goes by the place's id.
+            guard taken(id) || contents.contains(where: { taken($0.id) }) else { return self }
+            copy.id = UUID()
+            copy.sharedBlocks = sharedBlocks
+            return copy
+        }
         if taken(id) { copy.id = UUID() }
         copy.contents = contents.map { block in
             var block = block.renewed(where: taken)
@@ -175,7 +184,7 @@ public enum BlockTree {
                 result += known.flatMap { found[$0] ?? [] }.map { $0.unplaced(indent: block.indent) }
                 continue
             }
-            block.contents = known.flatMap { part in found[part] ?? [Block(id: filler(block.id, part, taken)).placed(in: block.id, part)] }
+            block.contents = known.flatMap { part in found[part] ?? [Block(id: filler(block, part, taken)).placed(in: block.id, part)] }
             result.append(block)
         }
         return result
@@ -198,11 +207,21 @@ public enum BlockTree {
     /// The same blocks with none inside another, for somewhere that can't have containers.
     public static func dissolve(_ blocks: [Block]) -> [Block] {
         guard blocks.contains(where: { $0.kind.isContainer || $0.props["in"] != nil }) else { return blocks }
-        return blocks.flatMap { block in block.kind.isContainer ? kept(block.contents, indent: block.indent) : [block.unplaced] }
+        // Copied blocks come as a list, and a container has to know what's in it.
+        return nest(blocks).flatMap { block in block.kind.isContainer ? loose(block) : [block.unplaced] }
+    }
+
+    /// With synced blocks made ordinary ones, for somewhere that's only copied from. Columns and tabs stay.
+    package static func unsynced(_ blocks: [Block]) -> [Block] {
+        guard blocks.contains(where: { $0.kind == .synced }) else { return blocks }
+        return distinct(nest(blocks).flatMap { $0.kind == .synced ? loose($0) : [$0] })
     }
 
     /// Worked out from where it goes, so two devices that fill the same gap fill it with the same block.
-    private static func filler(_ container: UUID, _ part: String, _ taken: Set<UUID>) -> UUID {
+    private static func filler(_ container: Block, _ part: String, _ taken: Set<UUID>) -> UUID {
+        // The same in every place it's shown.
+        if let synced = container.syncedID { return UUID(from: "\(synced.uuidString)|\(part)").crossing(container.id) }
+        let container = container.id
         for attempt in 0... {
             let hash = Array(SHA256.hash(data: Data("\(container.uuidString)|\(part)|\(attempt)".utf8)))
             let id = UUID(uuid: (hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
@@ -223,7 +242,7 @@ public enum BlockTree {
         case part(of: UUID, at: Int)
     }
 
-    /// Moves blocks to another place in a tree. A part they leave empty goes, and so does a container that's no longer needed.
+    /// Moves blocks to another place in a tree. A column they leave empty goes, and so do columns that are no longer needed.
     public static func move(_ ids: Set<UUID>, to spot: Spot, in tree: [Block]) -> [Block] {
         var result = tree, moved: [Block] = [], left: Set<UUID> = []
         for index in result.indices {
@@ -231,13 +250,15 @@ public enum BlockTree {
             if ids.contains(result[index].id) {
                 moved.append(result[index])
             } else if !taken.isEmpty {
-                moved += taken.map(\.unplaced)
+                moved += out(of: result[index], taken)
                 left.insert(result[index].id)
                 result[index].contents.removeAll { ids.contains($0.id) }
             }
         }
         result.removeAll { ids.contains($0.id) }
         guard !moved.isEmpty else { return tree }
+        /// What's in a synced block has other ids there.
+        func fitted(_ blocks: [Block], in container: Block) -> [Block] { container.kind == .synced ? dissolve(blocks).map { $0.crossing(container.id) } : dissolve(blocks) }
 
         /// Without the indent they had where they came from, or as much of it as makes sense.
         func set(in most: Int, least: Int = 0) -> [Block] {
@@ -262,11 +283,11 @@ public enum BlockTree {
                 var blocks = result[outer].contents(of: part)
                 if blocks.count == 1, blocks[0].isBlank {
                     // It was only there because the part was empty.
-                    result[outer].setContents(dissolve(set(in: 0)), of: part)
+                    result[outer].setContents(fitted(set(in: 0), in: result[outer]), of: part)
                     break
                 }
                 let place = blocks.firstIndex { $0.id == id }! + (isAfter ? 1 : 0)
-                blocks.insert(contentsOf: dissolve(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: blocks))), at: place)
+                blocks.insert(contentsOf: fitted(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: blocks)), in: result[outer]), at: place)
                 result[outer].setContents(blocks, of: part)
             } else { return tree }
         case .leftOf(let id), .rightOf(let id):
@@ -284,12 +305,30 @@ public enum BlockTree {
             for (part, blocks) in zip(columns.parts, sides) { columns.setContents(blocks, of: part.id) }
             result.replaceSubrange(index..<end, with: [columns])
         case .part(let id, let place):
-            guard let index = result.firstIndex(where: { $0.id == id }), result[index].kind.isContainer else { return tree }
+            guard let index = result.firstIndex(where: { $0.id == id }), result[index].kind.isContainer, result[index].kind != .synced else { return tree }
             let part = result[index].addPart(at: place)
             result[index].setContents(dissolve(set(in: 0)), of: part)
         }
         for id in left { neaten(id, in: &result) }
-        return result
+        return distinct(result)
+    }
+
+    /// Blocks from a container as they are in the main text.
+    private static func out(of container: Block, _ blocks: [Block]) -> [Block] {
+        blocks.map { container.kind == .synced ? $0.shared(in: container.id) : $0.unplaced }
+    }
+
+    /// The same one can come out of a synced block twice, if it's shown in two places.
+    private static func distinct(_ tree: [Block]) -> [Block] {
+        var seen: Set<UUID> = []
+        let ids = flatten(tree).map(\.id)
+        guard Set(ids).count < ids.count else { return tree }
+        return tree.map { block in
+            var block = block
+            if !seen.insert(block.id).inserted { block.id = UUID() }
+            for index in block.contents.indices where !seen.insert(block.contents[index].id).inserted { block.contents[index].id = UUID() }
+            return block
+        }
     }
 
     /// How far in blocks have to be to go in at a place without cutting a toggle in two.
@@ -303,7 +342,7 @@ public enum BlockTree {
         return 0
     }
 
-    /// Takes blocks away, wherever they are. As with `move`, a part they leave empty goes too.
+    /// Takes blocks away, wherever they are. As with `move`, a column they leave empty goes too.
     public static func remove(_ ids: Set<UUID>, from tree: [Block]) -> [Block] {
         var result = tree.filter { !ids.contains($0.id) }, left: Set<UUID> = []
         for index in result.indices where result[index].contents.contains(where: { ids.contains($0.id) }) {
@@ -314,10 +353,16 @@ public enum BlockTree {
         return result.isEmpty ? [Block()] : result
     }
 
-    /// Takes away the parts of a container with nothing in them, and the container if too few are left or all are blank.
+    /// Takes away the columns with nothing in them, and all of them if too few are left or they're all blank. Other containers
+    /// stay, with an empty block to write in.
     private static func neaten(_ id: UUID, in tree: inout [Block]) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }
-        for part in tree[index].parts where tree[index].contents(of: part.id).isEmpty { tree[index].removePart(part.id) }
+        let empty = tree[index].parts.map(\.id).filter { tree[index].contents(of: $0).isEmpty }
+        if tree[index].kind.keepsEmptyParts {
+            for part in empty { tree[index].setContents([Block()], of: part) }
+            return
+        }
+        for part in empty { tree[index].removePart(part) }
         if tree[index].parts.count < tree[index].kind.fewestParts || tree[index].contents.allSatisfy(\.isBlank) { takeApart(id, in: &tree, leavingOne: false) }
     }
 
@@ -332,9 +377,19 @@ public enum BlockTree {
     /// - Parameter leavingOne: Whether to leave an empty block if that's all there was.
     public static func takeApart(_ id: UUID, in tree: inout [Block], leavingOne: Bool = true) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }
-        var blocks = kept(tree[index].contents, indent: tree[index].indent)
+        var blocks = loose(tree[index])
         if blocks.isEmpty, leavingOne || tree.count == 1 { blocks = [tree[index].contents.first?.unplaced ?? Block()] }
         tree.replaceSubrange(index...index, with: blocks)
+        tree = distinct(tree)
+    }
+
+    /// What's in a container, as ordinary blocks. Tabs leave their names above it.
+    private static func loose(_ block: Block) -> [Block] {
+        let kept = kept(block.contents, indent: block.indent)
+        if block.kind == .synced { return kept.map { $0.crossing(block.id) } }
+        guard block.kind == .tabs else { return kept }
+        let ids = Set(kept.map(\.id))
+        return block.writtenOut.filter { !$0.isBlank || ids.contains($0.id) }.map { $0.unplaced(indent: block.indent) }
     }
 
     /// Without the empty blocks that only kept a part from being empty.
@@ -372,12 +427,14 @@ extension Block {
     mutating func takeParts(from other: Block) {
         var parts = parts, previous: String?
         for part in other.parts {
-            if !parts.contains(where: { $0.id == part.id }) {
+            if let index = parts.firstIndex(where: { $0.id == part.id }) {
+                if kind == .tabs { parts[index].takeName(from: part) }
+            } else {
                 parts.insert(part, at: previous.flatMap { id in parts.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0)
             }
             previous = part.id
         }
-        if parts.count != self.parts.count { self.parts = parts }
+        if parts != self.parts { self.parts = parts }
     }
 }
 

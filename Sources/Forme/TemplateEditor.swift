@@ -30,6 +30,7 @@ public final class TemplateDraft: Identifiable {
         editor.onImageFile = document.onImageFile
         editor.media.follow(document.media)
         editor.floatsContents = false
+        editor.allowsSynced = false
         // They'd lead away from what's being written.
         editor.onOpenLink = { _ in }
     }

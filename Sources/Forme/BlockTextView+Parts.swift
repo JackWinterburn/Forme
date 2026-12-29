@@ -7,7 +7,10 @@ extension BlockTextView {
     // MARK: Contents
 
     /// Containers don't go inside one another, so what they hold is laid out one block after the other instead.
-    func fitting(_ blocks: [Block]) -> [Block] { isPart ? BlockTree.dissolve(blocks) : BlockTree.nest(blocks) }
+    func fitting(_ blocks: [Block]) -> [Block] {
+        if isPart { return BlockTree.dissolve(blocks) }
+        return BlockTree.nest(editor?.allowsSynced == false ? BlockTree.unsynced(blocks) : blocks)
+    }
 
     static func same(_ a: [Block], _ b: [Block]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) } }
 
@@ -72,7 +75,9 @@ extension BlockTextView {
                 blocks = Array(new[head..<(new.count - tail)])
                 return nil
             }
-            place(selection ?? before, focus: wasWriting)
+            // Going into a synced block or out of one gives a block another id.
+            func follow(_ place: Place) -> Place { Place(block: BlockTree.follow(place.block, from: old, to: new) ?? place.block, offset: place.offset) }
+            place(selection ?? Selection(follow(before.start), follow(before.end)), focus: wasWriting)
         }
         settle()
     }
@@ -100,6 +105,7 @@ extension BlockTextView {
     func place(_ selection: Selection, focus: Bool) {
         if isPart { return editor?.view.place(selection, focus: focus) ?? () }
         if range(of: selection.start.block) == nil, let outer = container(of: selection.start.block) {
+            bringForward(selection.start.block)
             showParts(of: outer)
             if let text = editor?.text(holding: selection.start.block) {
                 if !focus || !text.becomeFirstResponder() { text.takeFocus() }
@@ -167,7 +173,7 @@ extension BlockTextView {
     }
 
     func runColumns(_ command: ColumnCommand) {
-        guard let container, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return }
+        guard let container, container.block.kind == .columns, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return }
         let id = container.block.id, root = root, parts = container.block.parts
         let moved = Set(ids(in: family(of: editable(selectedRange))))
         func shift(_ step: Int) {
@@ -202,7 +208,7 @@ extension BlockTextView {
     }
 
     func canRun(_ command: ColumnCommand) -> Bool {
-        guard let container, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return false }
+        guard let container, container.block.kind == .columns, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return false }
         let count = container.block.parts.count, isAlone = NSEqualRanges(family(of: editable(selectedRange)), NSRange(location: 0, length: string.length))
         switch command {
         case .moveLeft: return index > 0 || (count < Block.mostColumns && !isAlone)
