@@ -76,6 +76,12 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
         _ = becomeFirstResponder()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // SwiftUI can update the editor while the dismissal animation is running.
+        editor?.keepsFocusAway = keptAway
+    }
+
     override var keyCommands: [UIKeyCommand]? {
         let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(finish))
         escape.wantsPriorityOverSystemBehavior = true
