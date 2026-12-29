@@ -231,7 +231,7 @@ private struct CodeScanner {
                 add(grammar.hasKeys && !isYAML && at(after) == 58 ? .type : .string, from: start)
                 continue next
             }
-            if Self.isDigit(unit) || (unit == 46 && Self.isDigit(at(index + 1)) && !Self.isInName(at(index - 1))) {
+            if Self.isDigit(unit) || (unit == 46 && Self.isDigit(at(index + 1)) && at(index - 1) != 46 && !Self.isInName(at(index - 1))) {
                 index += 1
                 number(to: end)
                 add(.number, from: start)
