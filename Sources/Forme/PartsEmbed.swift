@@ -74,6 +74,8 @@ enum PartHeights {
         var fonts: [UIFont]
         var spacing: NSParagraphStyle
         var isPrinting: Bool
+        /// Of one that isn't made from its block alone, such as a table of contents.
+        var height: CGFloat?
     }
 
     private struct Size {
@@ -93,8 +95,9 @@ enum PartHeights {
         let fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)
         let keys = shown.enumerated().map { index, block in
             var block = block
+            let height = format.outlineReaders.contains(block.kind) ? format.height(of: block, width: width - BlockTheme.inset(block.kind, indent: block.indent)) : nil
             (block.id, block.version) = (nobody, Version())
-            return Key(block: block, isFirst: index == 0, width: width, fonts: fonts, spacing: spacing, isPrinting: format.isPrinting)
+            return Key(block: block, isFirst: index == 0, width: width, fonts: fonts, spacing: spacing, isPrinting: format.isPrinting, height: height)
         }
         var sizes = keys.map { known[$0] }
         if let first = sizes.firstIndex(where: { $0 == nil }), let last = sizes.lastIndex(where: { $0 == nil }) {
@@ -124,7 +127,7 @@ enum PartHeights {
         }
         if !isFirst { fragments.removeFirst() }
         return zip(fragments, fragments.dropFirst()).map { fragment, next in
-            let padding = fragment.info?.kind == .code || fragment.info?.kind == .callout ? BlockTheme.boxPadding : 0
+            let info = fragment.info, padding = info?.kind == .code || info?.kind == .callout ? BlockTheme.boxPadding : info?.band == nil ? 0 : BlockTheme.bandBottom
             return Size(step: next.layoutFragmentFrame.minY - fragment.layoutFragmentFrame.minY, bottom: fragment.textBounds.maxY + padding)
         }
     }

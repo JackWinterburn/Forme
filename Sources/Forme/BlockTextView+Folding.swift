@@ -41,7 +41,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         let now = sections.values.reduce(into: Set<UUID>()) { $0.formUnion($1) }
         guard now != foldedAway else { return }
         foldedAway = now
-        if let id = container?.block.id { root.remeasure(id) }
+        if let id = container?.block.id { root.remeasure(container: id) }
         guard let manager = textLayoutManager else { return }
         manager.invalidateLayout(for: manager.documentRange)
         manager.textViewportLayoutController.layoutViewport()
@@ -120,7 +120,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         BlockText.eachBlock(in: textStorage) { info, _ in
             guard info.contents.contains(where: { ids.contains($0.id) }) else { return }
             if !isOpening, let parts = embedViews[info.id]?.view as? PartsView { for text in parts.texts.values { text.updateHidden() } }
-            remeasure(info.id)
+            remeasure(container: info.id)
         }
     }
 

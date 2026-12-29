@@ -200,6 +200,24 @@ struct BlockTreeTests {
         #expect(Markdown.write([Block(.paragraph, "a"), .columns(2), Block(.paragraph, "b")]).components(separatedBy: "\n").filter { !$0.isEmpty } == ["a", "b"])
     }
 
+    @Test func aContentsListTakesInTheColumns() {
+        let blocks = page([Block(.contents), Block(.heading2, "Left")], [Block(.heading1, "Right")])
+        for blocks in [blocks, BlockTree.flatten(blocks)] {
+            #expect(Markdown.write(blocks) == "above\n\n- [Left](#left)\n- [Right](#right)\n\n## Left\n\n# Right\n\nbelow")
+            let html = HTML.write(blocks)
+            #expect(html.contains("href=\"#right\"") && html.contains("<h1 id=\"right\">Right</h1>") && html.contains("<h2 id=\"left\">Left</h2>"))
+            #expect(html.components(separatedBy: "display:flex").count == 2)
+        }
+    }
+
+    @Test func removingFromAnywhere() {
+        let tree = page([Block(.paragraph, "a"), Block(.paragraph, "b")], [Block(.paragraph, "c")])
+        #expect(words(BlockTree.remove([id("a", in: tree), id("above", in: tree)], from: tree)) == "[b|c] below")
+        #expect(words(BlockTree.remove([id("c", in: tree)], from: tree)) == "above a b below")
+        #expect(words(BlockTree.remove([tree[1].id], from: tree)) == "above below")
+        #expect(BlockTree.remove(Set(BlockTree.flatten(tree).map(\.id)), from: tree).map(\.kind) == [.paragraph])
+    }
+
     @Test func htmlIsReadBackAsBlocks() {
         var blocks = page([Block(.heading2, "Title"), Block(.bullet, "one")], [Block(.paragraph, "words")])
         blocks[1].columnWidths = [0.7, 0.3]

@@ -23,10 +23,10 @@ public struct BlockRenderer {
         theme.followsTextSize = false
         var format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
         format.isPrinting = true
-        self.init(BlockTree.nest(document.blocks), width: width, format: format, image: image)
+        self.init(BlockTree.nest(document.blocks), width: width, format: format, image: image, isPart: false)
     }
 
-    private init(_ blocks: [Block], width: CGFloat, format: BlockText, image: @escaping (String) -> URL?) {
+    private init(_ blocks: [Block], width: CGFloat, format: BlockText, image: @escaping (String) -> URL?, isPart: Bool = true) {
         let blocks = blocks.flatMap { (format.embed($0.kind) as? PartsEmbed)?.printed($0) ?? [$0] }
         self.format = format
         self.image = image
@@ -39,6 +39,8 @@ public struct BlockRenderer {
         storage.addTextLayoutManager(manager)
         let text = format.attributed(blocks)
         BlockText.renumber(text)
+        // The document's headings, not only those in this part of it.
+        if !isPart { format.outline.read(text, readers: format.outlineReaders) }
         storage.textStorage?.setAttributedString(text)
         manager.ensureLayout(for: manager.documentRange)
         var fragments: [BlockFragment] = []
@@ -71,6 +73,8 @@ public struct BlockRenderer {
         let width = manager.textContainer?.size.width ?? page.width, margin = (page.width - width) / 2
         let settings = UIGraphicsPDFRendererFormat()
         settings.documentInfo = [kCGPDFContextTitle as String: title]
+        // Only headings that something leads to are given a name.
+        let targets = targets
         return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page), format: settings).pdfData { output in
             let pages = pages(height: page.height - margin * 2)
             for slice in pages.slices {
@@ -82,6 +86,7 @@ public struct BlockRenderer {
                 context.translateBy(x: margin, y: margin - slice.lowerBound)
                 draw(slice, pages, in: context)
                 addLinks(slice, pages, to: output)
+                addPlaces(slice, pages, targets, to: output)
                 context.restoreGState()
             }
         }
@@ -243,9 +248,45 @@ public struct BlockRenderer {
             var from: CGFloat = 0, moved: CGFloat = 0
             for next in (pages.breaks[index]?[number] ?? []).map({ $0 as Pages.Break? }) + [nil] {
                 let to = next?.at ?? part.renderer.end + 40, y = start + part.origin.y + moved
-                if from < to, ((y + from)..<(y + to)).overlaps(slice) { body(part.renderer, from..<to, CGPoint(x: part.origin.x, y: y)) }
+                let top = max(from, slice.lowerBound - y), bottom = min(to, slice.upperBound - y)
+                if top < bottom { body(part.renderer, top..<bottom, CGPoint(x: part.origin.x, y: y)) }
                 (from, moved) = (to, moved + (next?.gap ?? 0))
             }
+        }
+    }
+
+    /// The blocks that embeds lead to, here and in the parts.
+    private var targets: Set<UUID> { parts.values.joined().reduce(into: Set(embedLinks().map(\.block))) { $0.formUnion($1.renderer.targets) } }
+
+    /// Where embeds lead to other blocks, such as from a table of contents to its headings.
+    private func embedLinks() -> [(index: Int, rect: CGRect, block: UUID)] {
+        fragments.enumerated().flatMap { index, fragment -> [(index: Int, rect: CGRect, block: UUID)] in
+            guard let info = fragment.info, !info.kind.isText else { return [] }
+            let inset = BlockTheme.inset(info.kind, indent: info.indent), width = (manager.textContainer?.size.width ?? 0) - inset
+            let top = fragment.layoutFragmentFrame.minY + fragment.textBounds.minY
+            return format.embed(info.kind).links(info.block(RichText()), width: width, theme: theme).map { (index, $0.rect.offsetBy(dx: inset, dy: top), $0.block) }
+        }
+    }
+
+    private func addPlaces(_ slice: Range<CGFloat>, _ pages: Pages, _ targets: Set<UUID>, to output: UIGraphicsPDFRendererContext) {
+        guard !targets.isEmpty else { return }
+        for index in parts.keys {
+            eachPiece(of: index, pages, within: slice) { part, piece, place in
+                output.cgContext.saveGState()
+                output.cgContext.translateBy(x: place.x, y: place.y)
+                part.addPlaces(piece, Pages(), targets, to: output)
+                output.cgContext.restoreGState()
+            }
+        }
+        let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
+        for (index, rect, block) in embedLinks() {
+            let rect = rect.offsetBy(dx: 0, dy: pages.shift(index))
+            if slice.contains(rect.midY) { output.setDestinationWithName(block.uuidString, for: rect.applying(toPage)) }
+        }
+        for (index, fragment) in fragments.enumerated() {
+            // A band at the very top starts just above it.
+            guard let id = fragment.info?.id, targets.contains(id), case let top = max(pages.extent(index, extent(fragment)).lowerBound, 0), slice.contains(top) else { continue }
+            output.addDestination(withName: id.uuidString, at: CGPoint(x: 0, y: max(top - 8, slice.lowerBound)).applying(toPage))
         }
     }
 

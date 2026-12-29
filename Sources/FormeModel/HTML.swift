@@ -8,6 +8,11 @@ public enum HTML {
     // MARK: Writing
 
     public static func write(_ blocks: [Block]) -> String {
+        let (blocks, anchors) = blocks.writingOutContents()
+        return write(blocks, anchors)
+    }
+
+    private static func write(_ blocks: [Block], _ anchors: [UUID: String]) -> String {
         var result = ""
         var open: [String] = []
         for block in BlockTree.nest(blocks) {
@@ -24,7 +29,9 @@ public enum HTML {
                 continue
             }
             while let tag = open.popLast() { result += "</\(tag)>" }
-            let text = inline(block.text), style = style(block)
+            let text = inline(block.text), style = style(block), start = result.endIndex
+            // Into the tag about to be written, whatever its level.
+            defer { if let anchor = anchors[block.id], let end = result[start...].firstIndex(of: ">") { result.insert(contentsOf: " id=\"\(escaped(anchor))\"", at: end) } }
             switch block.kind {
             case .heading1: result += "<h1\(style)>\(text)</h1>"
             case .heading2: result += "<h2\(style)>\(text)</h2>"
@@ -37,9 +44,9 @@ public enum HTML {
             case .image: break
             case .columns:
                 result += "<div style=\"display:flex;gap:24px\">" + zip(block.parts, block.columnWidths).map { part, width in
-                    "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id)))</div>"
+                    "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id), anchors))</div>"
                 }.joined() + "</div>"
-            case _ where block.kind.isContainer: result += block.parts.map { write(block.contents(of: $0.id)) }.joined()
+            case _ where block.kind.isContainer: result += block.parts.map { write(block.contents(of: $0.id), anchors) }.joined()
             case .table:
                 let table = BlockTable(block)
                 result += "<table>" + table.rows.enumerated().map { index, row in

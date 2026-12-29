@@ -85,6 +85,18 @@ To put something of your own in the menu beside a block, add a `BlockAction` to 
 
 To offer it in the `/` and **+** menus, add a `BlockInsert` to `editor.inserts`. With `typed`, writing something such as `[[` chooses it too.
 
+## Contents
+
+A table of contents is an embed whose block holds nothing. What it lists comes from `BlockOutline`, the document's headings, which the editor and the PDF each keep for themselves.
+
+An embed made from the headings returns itself from `BlockEmbed.reading`, holding the outline it's given. When a heading changes, the editor measures its blocks again and calls `update`. It isn't an edit, so there's nothing to undo, save or merge. If the block's top is out of sight above, the page is moved by as much as the block grew, so what's being read stays still.
+
+`History.onReplace` says what each change replaced. If neither the old text nor the new has a heading in it, the headings aren't read again, only their places moved along. `BlockOutline.revision` goes up when they really change, and the layout is kept until then.
+
+`ContentsRail` is the same list beside the document. It's shown when a list fits between the words and the edge of the window, by measuring and not by the size of the window. With every scroll it only looks up which heading the block near the top of the screen comes under.
+
+In a PDF, `BlockEmbed.links` says which parts of an embed lead to which blocks. In Markdown and HTML a table of contents is written as a list of links.
+
 ## Tables
 
 A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document.

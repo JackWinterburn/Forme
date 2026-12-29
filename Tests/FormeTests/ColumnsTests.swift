@@ -363,12 +363,14 @@ struct ColumnsTests {
     /// Heights are worked out without a view, so they have to agree with what the view does.
     @Test(arguments: [834, 375] as [CGFloat]) func measuresWhatIsShown(width: CGFloat) throws {
         let long = "Several words that take up more than one line in a column as narrow as this one is, and then some more."
-        let blocks = [Block(.heading1, "Title"), Block(.paragraph, RichText(long)), Block(.bullet, "one"), Block(.bullet, RichText(long), indent: 1), Block(.todo, "do"), Block(.code, "a\nb\nc"),
-                      Block(.quote, RichText(long)), .table(BlockTable([["a", "b"], ["c", "d"]])), Block(.divider), Block(.callout, RichText(long)), Block(.heading2, "More"), Block(.numbered, "n")]
+        var banded = Block(.paragraph, RichText(long))
+        banded.background = .yellow
+        let blocks = [banded, Block(.contents), Block(.heading1, "Title"), Block(.paragraph, RichText(long)), Block(.bullet, "one"), Block(.bullet, RichText(long), indent: 1), Block(.todo, "do"), Block(.code, "a\nb\nc"),
+                      Block(.quote, RichText(long)), .table(BlockTable([["a", "b"], ["c", "d"]])), Block(.divider), Block(.callout, RichText(long)), Block(.heading2, "More"), Block(.heading4, "Less"), Block(.numbered, "n")]
         let (typist, id) = try open(words("top"), [blocks, Array(blocks.reversed()), Array(blocks.prefix(6))], words("end"), width: width)
         let view = try parts(typist, id)
         for (index, text) in view.shownTexts.enumerated() {
-            let last = try #require(text.visibleBlocks().last), padding = last.info.kind == .code || last.info.kind == .callout ? BlockTheme.boxPadding : 0
+            let last = try #require(text.visibleBlocks().last), padding = last.info.kind == .code || last.info.kind == .callout ? BlockTheme.boxPadding : last.info.band == nil ? 0 : BlockTheme.bandBottom
             let needed = text.frame(of: last.fragment).maxY + padding
             let given = typist.editor.format.height(of: text.blocks, width: text.frame.width)
             #expect(abs(needed - given) <= 2, "column \(index): \(needed) needed, \(given) given")
@@ -533,6 +535,142 @@ struct ColumnsTests {
         let outside = clock.measure { for _ in 0..<10 { typist.type("a"); layOut(typist) } }
         print("TIMING ten letters in a long column \(inside), in the main text \(outside)")
         #expect(inside < .seconds(2) && outside < .seconds(1.5))
+    }
+
+    // MARK: Together with the rest
+
+    @Test func blockOptionsAreForTheBlockInTheColumn() throws {
+        let (typist, _) = try open(words("top"), [words("a", "b"), [Block(.callout, "note")]], words("end"))
+        let left = try text(typist, 0), right = try text(typist, 1), host = try #require(typist.view.host), blocks = left.blocks
+        typist.caret(0, 0)
+        func action(_ title: String, _ menu: UIMenu) -> UIAction? {
+            for child in menu.children {
+                if let found = child as? UIAction, found.title == title { return found }
+                if let menu = child as? UIMenu, let found = action(title, menu) { return found }
+            }
+            return nil
+        }
+        func options(_ block: UUID, _ text: BlockTextView) throws -> UIMenu { host.options(block, try #require(text.range(of: block)), in: text) }
+        try #require(action("Heading 2", options(blocks[1].id, left))).performWithSender(nil, target: nil)
+        #expect(left.blocks.map(\.kind) == [.paragraph, .heading2] && typist.view.blocks[0].kind == .paragraph)
+        layOut(typist)
+        try #require(action("Delete", options(blocks[0].id, left))).performWithSender(nil, target: nil)
+        #expect(shape(typist.editor) == ["top", "[b|note]", "end"])
+        layOut(typist)
+        #expect(try action("Icon and colour…", options(right.blocks[0].id, right)) != nil)
+        #expect(try action("Add a column", options(right.blocks[0].id, right)) != nil)
+        typist.editor.run(.undo)
+        typist.editor.run(.undo)
+        #expect(shape(typist.editor) == ["top", "[a,b|note]", "end"] && !typist.view.history.canUndo)
+        check(typist)
+    }
+
+    @Test func coloursAndCountsInAColumn() throws {
+        let (typist, id) = try open(words("one two"), [words("three", "four five"), words("six")], words("end"))
+        let left = try text(typist, 0), view = try parts(typist, id), height = view.bounds.height
+        #expect(typist.editor.wordCount.words == 7)
+        _ = left.becomeFirstResponder()
+        left.selectedRange = NSRange(location: 0, length: left.string.length - 1)
+        #expect(typist.editor.selectionWordCount?.words == 3)
+        typist.editor.run(.blockColor(.init(.yellow, isBackground: true)))
+        layOut(typist)
+        #expect(left.blocks.map(\.background) == [.yellow, .yellow] && typist.view.blocks.allSatisfy { $0.background == nil })
+        #expect(view.bounds.height == height + BlockTheme.bandBottom, "with room for the end of the band")
+        let revision = typist.editor.revision
+        left.selectedRange = NSRange(location: 0, length: 0)
+        write("x", in: left)
+        #expect(typist.editor.revision > revision && typist.editor.wordCount.words == 7)
+        check(typist)
+    }
+
+    @Test func removingAndGoingToBlocksInColumns() throws {
+        let (typist, _) = try open(words("top"), [words("a", "b"), words("c")], words("end"))
+        let left = try text(typist, 0), ids = left.blocks.map(\.id), c = try text(typist, 1).blocks[0].id
+        typist.editor.reveal(ids[1], flashing: true)
+        #expect(left.subviews.contains { $0.accessibilityIdentifier == "flash" } && left.selection.start.block == ids[1])
+        typist.editor.remove([ids[0], typist.view.blocks[0].id], name: "Move")
+        #expect(shape(typist.editor) == ["[b|c]", "end"])
+        typist.editor.remove([c], name: "Move")
+        #expect(shape(typist.editor) == ["b", "end"])
+        typist.editor.run(.undo)
+        typist.editor.run(.undo)
+        #expect(shape(typist.editor) == ["top", "[a,b|c]", "end"])
+        check(typist)
+    }
+
+    @Test func contentsTakeInTheColumns() throws {
+        let heading = Block(.heading1, "In a column")
+        let (typist, id) = try open([Block(.contents), Block(.heading1, "Top")], [[heading] + words("x"), [Block(.contents)]], words("end"))
+        func titles(_ text: BlockTextView) throws -> [String] {
+            layOut(typist)
+            let block = try #require(text.blocks.first { $0.kind == .contents }), view = try #require(text.embedViews[block.id]?.view as? ContentsBlockView)
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            #expect(view.rows.last.map { abs($0.frame.maxY - view.bounds.height) < 0.5 } ?? true, "as tall as its rows")
+            return view.rows.map { $0.accessibilityLabel ?? "" }
+        }
+        let left = try text(typist, 0), right = try text(typist, 1)
+        #expect(try titles(typist.view) == ["Top", "In a column"] && titles(right) == ["Top", "In a column"])
+        // Kept up with as it's typed, without reading it all again for the words between.
+        _ = left.becomeFirstResponder()
+        left.selectedRange = NSRange(location: 11, length: 0)
+        write("s", in: left)
+        #expect(try titles(typist.view) == ["Top", "In a columns"] && titles(right) == ["Top", "In a columns"])
+        let revision = typist.editor.format.outline.revision
+        left.selectedRange = NSRange(location: left.string.length - 1, length: 0)
+        write("yz", in: left)
+        #expect(typist.editor.format.outline.revision == revision && !typist.view.outlineIsStale)
+        let tall = try parts(typist, id).bounds.height
+        typist.caret(1, 3)
+        typist.type("\nMore")
+        typist.editor.run(.turnInto(.heading2))
+        typist.type("\nYet more")
+        typist.editor.run(.turnInto(.heading2))
+        #expect(try titles(typist.view) == ["Top", "More", "Yet more", "In a columns"] && titles(right) == ["Top", "More", "Yet more", "In a columns"])
+        #expect(try parts(typist, id).bounds.height > tall + 20, "the columns are taller with it")
+        check(typist)
+        let list = try #require(typist.view.embedViews[typist.view.blocks[0].id]?.view as? ContentsBlockView)
+        list.rows[3].sendActions(for: .touchUpInside)
+        #expect(typist.editor.text === left && left.selection.start.block == heading.id)
+    }
+
+    @Test func aPDFsContentsLeadIntoTheColumns() throws {
+        var columns = Block.columns(2)
+        columns.setContents([Block(.heading2, "Leftwards")] + words("x"), of: columns.parts[0].id)
+        columns.setContents((0..<60).map { Block(.paragraph, RichText("Line \($0)")) } + [Block(.heading2, "Rightwards"), Block(.contents)], of: columns.parts[1].id)
+        let renderer = BlockRenderer(BlockDocument(BlockTree.flatten([Block(.contents), columns, Block(.heading1, "Last")])), width: 451) { _ in nil }
+        let pdf = try #require(PDFDocument(data: renderer.pdf(title: "Test")))
+        let links = (0..<pdf.pageCount).compactMap { pdf.page(at: $0) }.flatMap(\.annotations)
+        #expect(links.count == 6, "three in each list")
+        for (index, title) in ["Leftwards", "Rightwards", "Last", "Leftwards", "Rightwards", "Last"].enumerated() where index < links.count {
+            let destination = try #require(links[index].destination ?? (links[index].action as? PDFActionGoTo)?.destination), page = try #require(destination.page)
+            // The rows of the lists have the same words, so it's enough that one is just beneath.
+            let near = pdf.findString(title).filter { $0.pages.first == page }.map { destination.point.y - $0.bounds(for: page).maxY }
+            #expect(near.contains { $0 > -8 && $0 < 45 }, "\(title) \(destination.point) \(near)")
+        }
+    }
+
+    @Test func fullWidthGivesTheColumnsMore() throws {
+        let (typist, id) = try open(words("top"), [words("a"), words("b")], words("end"), width: 1200)
+        let width = try parts(typist, id).bounds.width
+        typist.editor.pageStyle.isWide = true
+        layOut(typist)
+        let view = try parts(typist, id)
+        #expect(view.bounds.width > width + 100 && abs(view.arrangement.frames[1].frame.maxX - view.bounds.width) < 1)
+        typist.editor.pageStyle.isWide = false
+        layOut(typist)
+        #expect(try parts(typist, id).bounds.width == width)
+        check(typist)
+    }
+
+    @Test func aCellInAColumnKeepsTheCaretInANewStyle() throws {
+        let (typist, _) = try open(words("top"), [[.table(BlockTable([["Name", "b"]]))], words("x")], words("end"))
+        let table = try #require(text(typist, 0).embedViews.values.compactMap { $0.view as? TableBlockView }.first)
+        #expect(table.focus(0, 1))
+        typist.editor.pageStyle.isSmall = true
+        layOut(typist)
+        let cell = try #require(typist.view.field as? TableCell)
+        #expect(cell.column == 1 && cell.isFirstResponder && cell.table !== table)
     }
 
     // MARK: Printing

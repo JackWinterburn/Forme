@@ -9,7 +9,7 @@ public enum Markdown {
         var result = ""
         var previous: Block?
         var numbers: [Int: Int] = [:]
-        for block in BlockTree.nest(blocks) {
+        for block in BlockTree.nest(blocks.writingOutContents().blocks) {
             if block.kind.isContainer {
                 // One part after another, each with lists of its own.
                 let parts = block.parts.map { write(block.contents(of: $0.id), image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")

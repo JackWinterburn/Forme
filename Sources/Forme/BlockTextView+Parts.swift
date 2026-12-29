@@ -34,7 +34,7 @@ extension BlockTextView {
     func container(of id: UUID) -> UUID? { BlockText.first(in: textStorage) { info, _ in info.contents.contains { $0.id == id } }?.info.id }
 
     /// A container is taller or shorter without its block having changed, as when a section in it is folded.
-    func remeasure(_ id: UUID) {
+    func remeasure(container id: UUID) {
         guard let range = range(of: id), let manager = textLayoutManager, let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: range.length), let whole = NSTextRange(location: start, end: end) else { return }
         manager.invalidateLayout(for: whole)

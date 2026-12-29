@@ -55,6 +55,16 @@ struct BlockText {
     /// Whether a heading's section is folded away, for measuring what's left.
     var isFolded: @MainActor (UUID) -> Bool = { _ in false }
     var isPrinting = false
+    /// The document's headings, for the embeds that are made from them.
+    let outline = BlockOutline()
+    let outlineReaders: Set<BlockKind>
+
+    init(theme: BlockTheme, embeds: [BlockKind: BlockEmbed]) {
+        self.theme = theme
+        let outline = outline, readers = embeds.compactMapValues { $0.reading(outline) }
+        self.embeds = embeds.merging(readers) { $1 }
+        outlineReaders = Set(readers.keys)
+    }
 
     /// The embeds every editor and every PDF has, before the app's own.
     static let builtIn: [BlockKind: BlockEmbed] = [
@@ -62,6 +72,7 @@ struct BlockText {
         .image: ImageEmbed(),
         .table: TableEmbed(),
         .columns: ColumnsEmbed(),
+        .contents: ContentsEmbed(),
     ]
 
     func embed(_ kind: BlockKind) -> BlockEmbed { embeds[kind] ?? UnknownEmbed() }
