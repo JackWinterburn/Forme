@@ -183,7 +183,7 @@ struct TableCellTests {
         view.extend(down: 0, along: 1, from: view.cells[0][1]); view.extend(down: 1, along: 0, from: view.cells[0][1])
         typist.editor.run(.table(.merge))
         var table = table(typist)
-        #expect(table.merges == [Area(rows: 0..<2, columns: 1..<3)] && table[0, 1] == "01" && table[1, 2].isEmpty)
+        #expect(table.merges == [Area(rows: 0..<2, columns: 1..<3)] && table[0, 1] == "01\n02\n11\n12" && table[1, 2].isEmpty)
         #expect(place(typist) == [0, 1] && view.chosen == nil && view.cells[1][2].isHidden && view.cells[1][1].isHidden && !view.cells[0][1].isHidden)
         #expect(typist.editor.state.table?.canUnmerge == true && typist.editor.state.table?.canMerge == false)
         #expect(view.cells[0][1].frame == view.layout.frame(0, 1) && view.cells[0][1].accessibilityLabel?.contains("2 by 2") == true)
@@ -211,7 +211,7 @@ struct TableCellTests {
         view.focus(0, 1)
         typist.editor.run(.table(.unmerge))
         table = self.table(typist)
-        #expect(table.merges.isEmpty && table[0, 1] == "01" && !view.cells[1][2].isHidden)
+        #expect(table.merges.isEmpty && table[0, 1] == "01\n02\n11\n12" && !view.cells[1][2].isHidden)
         for _ in 0..<4 { typist.editor.run(.undo) }
         #expect(self.table(typist) == named(3, 3))
         #expect(view.cells.allSatisfy { $0.allSatisfy { !$0.isHidden } })
