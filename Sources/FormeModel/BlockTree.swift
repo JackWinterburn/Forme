@@ -28,11 +28,13 @@ public struct BlockPlace: Hashable, Sendable {
 
 extension BlockKind {
     /// Kinds with parts that hold other blocks. They never hold one another.
-    public static let containers: Set<BlockKind> = [.columns]
+    public static let containers: Set<BlockKind> = [.columns, .tabs]
 
     public var isContainer: Bool { Self.containers.contains(self) }
     /// With fewer parts than this it's no use, and its blocks go back to being ordinary ones.
     var fewestParts: Int { self == .columns ? 2 : 1 }
+    /// A column with nothing in it is no use. A tab still has its name.
+    var keepsEmptyParts: Bool { self != .columns }
 }
 
 extension Block {
@@ -165,7 +167,7 @@ public enum BlockTree {
     /// The same blocks with none inside another, for somewhere that can't have containers.
     public static func dissolve(_ blocks: [Block]) -> [Block] {
         guard blocks.contains(where: { $0.kind.isContainer || $0.props["in"] != nil }) else { return blocks }
-        return blocks.flatMap { block in block.kind.isContainer ? kept(block.contents) : [block.unplaced] }
+        return blocks.flatMap { block in block.kind.isContainer ? loose(block) : [block.unplaced] }
     }
 
     /// Worked out from where it goes, so two devices that fill the same gap fill it with the same block.
@@ -190,7 +192,7 @@ public enum BlockTree {
         case part(of: UUID, at: Int)
     }
 
-    /// Moves blocks to another place in a tree. A part they leave empty goes, and so does a container that's no longer needed.
+    /// Moves blocks to another place in a tree. A column they leave empty goes, and so do columns that are no longer needed.
     public static func move(_ ids: Set<UUID>, to spot: Spot, in tree: [Block]) -> [Block] {
         var result = tree, moved: [Block] = [], left: Set<UUID> = []
         for index in result.indices {
@@ -257,7 +259,7 @@ public enum BlockTree {
         return result
     }
 
-    /// Takes blocks away, wherever they are. As with `move`, a part they leave empty goes too.
+    /// Takes blocks away, wherever they are. As with `move`, a column they leave empty goes too.
     public static func remove(_ ids: Set<UUID>, from tree: [Block]) -> [Block] {
         var result = tree.filter { !ids.contains($0.id) }, left: Set<UUID> = []
         for index in result.indices where result[index].contents.contains(where: { ids.contains($0.id) }) {
@@ -268,10 +270,16 @@ public enum BlockTree {
         return result.isEmpty ? [Block()] : result
     }
 
-    /// Takes away the parts of a container with nothing in them, and the container if too few are left or all are blank.
+    /// Takes away the columns with nothing in them, and all of them if too few are left or they're all blank. Other containers
+    /// stay, with an empty block to write in.
     private static func neaten(_ id: UUID, in tree: inout [Block]) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }
-        for part in tree[index].parts where tree[index].contents(of: part.id).isEmpty { tree[index].removePart(part.id) }
+        let empty = tree[index].parts.map(\.id).filter { tree[index].contents(of: $0).isEmpty }
+        if tree[index].kind.keepsEmptyParts {
+            for part in empty { tree[index].setContents([Block()], of: part) }
+            return
+        }
+        for part in empty { tree[index].removePart(part) }
         if tree[index].parts.count < tree[index].kind.fewestParts || tree[index].contents.allSatisfy(\.isBlank) { takeApart(id, in: &tree, leavingOne: false) }
     }
 
@@ -286,9 +294,16 @@ public enum BlockTree {
     /// - Parameter leavingOne: Whether to leave an empty block if that's all there was.
     public static func takeApart(_ id: UUID, in tree: inout [Block], leavingOne: Bool = true) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }
-        var blocks = kept(tree[index].contents)
+        var blocks = loose(tree[index])
         if blocks.isEmpty, leavingOne || tree.count == 1 { blocks = [tree[index].contents.first?.unplaced ?? Block()] }
         tree.replaceSubrange(index...index, with: blocks)
+    }
+
+    /// What's in a container, as ordinary blocks. Tabs leave their names above it.
+    private static func loose(_ block: Block) -> [Block] {
+        guard block.kind == .tabs else { return kept(block.contents) }
+        let kept = Set(kept(block.contents).map(\.id))
+        return block.writtenOut.filter { !$0.isBlank || kept.contains($0.id) }
     }
 
     /// Without the empty blocks that only kept a part from being empty.
@@ -326,12 +341,14 @@ extension Block {
     mutating func takeParts(from other: Block) {
         var parts = parts, previous: String?
         for part in other.parts {
-            if !parts.contains(where: { $0.id == part.id }) {
+            if let index = parts.firstIndex(where: { $0.id == part.id }) {
+                if kind == .tabs { parts[index].takeName(from: part) }
+            } else {
                 parts.insert(part, at: previous.flatMap { id in parts.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0)
             }
             previous = part.id
         }
-        if parts.count != self.parts.count { self.parts = parts }
+        if parts != self.parts { self.parts = parts }
     }
 }
 

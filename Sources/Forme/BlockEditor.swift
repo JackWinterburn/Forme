@@ -93,6 +93,10 @@ public final class BlockEditor {
         settings = document.settings
         format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
         format.isFolded = { [weak self] id in self?.view?.folded.contains(id) == true }
+        format.openTab = { [weak self] block in
+            let parts = block.parts.map(\.id)
+            return self?.openTabs[block.id].flatMap { parts.contains($0) ? $0 : nil } ?? parts.first
+        }
         view = BlockTextView(self)
         view.load(document.blocks)
     }
@@ -218,7 +222,13 @@ public final class BlockEditor {
         set { view.folded = newValue }
     }
 
-    /// Scrolls to a block, unfolding whatever hides it.
+    /// The tab on show in each set of tabs, by the tabs' block, where it isn't the first. As with `folded`, it isn't part of the
+    /// document. Set it before the document is shown.
+    @ObservationIgnored public var openTabs: [UUID: String] = [:]
+    /// Called when another tab is opened here.
+    @ObservationIgnored public var onOpenTab: (() -> Void)?
+
+    /// Scrolls to a block, unfolding whatever hides it, or opening its tab.
     /// - Parameter flashing: Lights it up for a moment, so it's found at a glance.
     public func reveal(_ id: UUID, flashing: Bool = false) { view.reveal(id, flashing: flashing) }
 

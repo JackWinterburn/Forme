@@ -29,6 +29,10 @@ public enum BlockCommand: Hashable, Sendable {
     case table(TableCommand)
     /// Adds this many empty columns.
     case columns(Int)
+    /// Adds tabs with nothing in them.
+    case tabs
+    /// Changes the tabs with the caret in them.
+    case tab(TabCommand)
     /// Makes columns of the block and the one above it.
     case putBeside
     /// Changes the columns with the caret in them.
@@ -40,10 +44,10 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents)] + (2...4).map(columns)
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents)] + (2...4).map(columns) + [.tabs]
 
     /// Containers don't go in one another, so these aren't offered there.
-    var makesContainer: Bool { if case .columns = self { true } else { false } }
+    var makesContainer: Bool { if case .columns = self { true } else { self == .tabs } }
     /// What it offers besides, once enough has been typed to know that a colour is wanted.
     static let colors: [BlockCommand] = (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map(blockColor)
 
@@ -87,6 +91,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .fold: "Fold section"
         case .table(let command): command.title
         case .columns(let count): "\(count) columns"
+        case .tabs: "Tabs"
+        case .tab(let command): command.title
         case .putBeside: "Put beside the block above"
         case .column(let command): command.title
         case .insert(let insert): insert.title
@@ -150,6 +156,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .table(let command): command.symbol
         case .columns(2): "rectangle.split.2x1"
         case .columns: "rectangle.split.3x1"
+        case .tabs: "rectangle.topthird.inset.filled"
+        case .tab(let command): command.symbol
         case .putBeside: "rectangle.righthalf.inset.filled"
         case .column(let command): command.symbol
         case .insert(let insert): insert.symbol
@@ -175,6 +183,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
         case .addImage: ["photo", "picture"]
         case .columns: ["columns", "side by side", "layout"]
+        case .tabs: ["tabbed"]
         case .insert(let insert): insert.aliases
         default: []
         }

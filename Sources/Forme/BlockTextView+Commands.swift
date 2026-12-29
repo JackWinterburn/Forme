@@ -33,6 +33,8 @@ extension BlockTextView {
         case .fold: toggleFold()
         case .table: break
         case .columns(let count): insertColumns(count)
+        case .tabs: insertTabs()
+        case .tab(let command): runTabs(command)
         case .putBeside: putBeside(family(of: range))
         case .column(let command): runColumns(command)
         case .insert(let insert): if let editor { insert.action(editor) }
@@ -386,6 +388,7 @@ extension BlockTextView {
             case .right: key(edge.input, [], #selector(edgeRight))
             }
         }
+        if container?.block.kind == .tabs { commands += [key("\t", .control, #selector(nextTab)), key("\t", [.control, .shift], #selector(previousTab))] }
         if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap(\.command.keyCommand) }
         return commands + (super.keyCommands ?? [])
     }
@@ -406,6 +409,8 @@ extension BlockTextView {
     private func indentOrPick() { if slash != nil { slash?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
     @objc private func escapePressed() { if slash != nil { closeSlash() } else { run(.selectBlock) } }
+    @objc private func nextTab() { runTabs(.next) }
+    @objc private func previousTab() { runTabs(.previous) }
     @objc private func edgeUp() { goPastEdge(.up) }
     @objc private func edgeDown() { goPastEdge(.down) }
     @objc private func edgeLeft() { goPastEdge(.left) }

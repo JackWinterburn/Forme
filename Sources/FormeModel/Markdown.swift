@@ -12,7 +12,7 @@ public enum Markdown {
         for block in BlockTree.nest(blocks.writingOutContents().blocks) {
             if block.kind.isContainer {
                 // One part after another, each with lists of its own.
-                let parts = block.parts.map { write(block.contents(of: $0.id), image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                let parts = (block.kind == .tabs ? [block.writtenOut] : block.parts.map { block.contents(of: $0.id) }).map { write($0, image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
                 guard !parts.isEmpty else { continue }
                 result += (previous == nil ? "" : "\n\n") + parts
                 (previous, numbers) = (Block(), [:])

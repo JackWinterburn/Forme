@@ -90,6 +90,7 @@ extension BlockTextView {
     func place(_ selection: Selection, focus: Bool) {
         if isPart { return editor?.view.place(selection, focus: focus) ?? () }
         if range(of: selection.start.block) == nil, let outer = container(of: selection.start.block) {
+            bringForward(selection.start.block)
             layoutIfNeeded()
             if embedViews[outer] == nil || embedViews[outer]?.view.isHidden == true, let range = range(of: outer) {
                 // Out of sight, so there's no view for it yet.
@@ -155,7 +156,7 @@ extension BlockTextView {
     }
 
     func runColumns(_ command: ColumnCommand) {
-        guard let container, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return }
+        guard let container, container.block.kind == .columns, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return }
         let id = container.block.id, root = root, parts = container.block.parts
         let moved = Set(ids(in: family(of: editable(selectedRange))))
         func shift(_ step: Int) {
@@ -190,7 +191,7 @@ extension BlockTextView {
     }
 
     func canRun(_ command: ColumnCommand) -> Bool {
-        guard let container, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return false }
+        guard let container, container.block.kind == .columns, let part = container.part(of: self), let index = container.block.parts.firstIndex(where: { $0.id == part }) else { return false }
         let count = container.block.parts.count, isAlone = NSEqualRanges(family(of: editable(selectedRange)), NSRange(location: 0, length: string.length))
         switch command {
         case .moveLeft: return index > 0 || (count < Block.mostColumns && !isAlone)

@@ -365,6 +365,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         editor?.text.closeSlash()
         closeSlash()
         chosen = nil
+        let tabs = tabs
         rewrite {
             for (range, text) in changes {
                 textStorage.replaceCharacters(in: range, with: text)
@@ -375,6 +376,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         selectedRange = editable(selection)
         for (_, text) in changes { passDown(BlockText.blocks(in: text)) }
         changed()
+        showChanged(since: tabs)
         guard field == nil else { return }
         if let inner { place(inner, focus: wasWriting) } else {
             // Taken back before its container goes, or the keyboard would go with it.

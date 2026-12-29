@@ -14,6 +14,7 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Columns:** drag a block to the side of another, or choose "2 columns" from the `/` menu. Drag the gap to change the widths. On a narrow screen they go one under another.
+- **Tabs:** choose "Tabs" from the `/` menu for named tabs that each hold blocks. PDFs, Markdown and HTML have all of them, one after another.
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
 - **Folding:** a heading can hide everything beneath it

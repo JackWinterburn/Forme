@@ -164,6 +164,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
 
     private func reveal(_ id: UUID, in outer: UUID, _ flashing: Bool) {
         let wasWriting = editor?.text.isFirstResponder == true
+        bringForward(id)
         reveal(outer)
         layoutIfNeeded()
         guard let text = editor?.text(holding: id), let range = text.range(of: id) else { return }

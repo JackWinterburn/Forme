@@ -113,7 +113,7 @@ Several cells are chosen with Shift and a click or an arrow, by dragging a point
 
 ## Blocks that hold blocks
 
-Columns are a *container*: a block with named parts that each hold blocks.
+Columns and tabs are *containers*: blocks with named parts that each hold blocks.
 
 **In the document** the list stays flat. The container comes first, with its parts' ids in `props["parts"]`. The blocks in it follow as ordinary blocks, each with `props["in"]` saying which container and part it's in. So every block is merged by itself, and an app that doesn't know the kind shows a placeholder and then all the words. Merging can leave the list untidy: a block whose container is gone, or a part with nothing in it. `BlockTree.nest` puts that right, the same way on every device, and never drops a block.
 
@@ -136,7 +136,14 @@ To make another kind:
 4. Keep what goes with a part, such as its name, in its `BlockPart.props`, and change it with `editor.change`.
 5. Give `HTML.write` a case if the parts shouldn't simply follow one another.
 
-`ColumnsEmbed` is an example of all of these.
+`ColumnsEmbed` and `TabsEmbed` are examples of all of these.
+
+### Tabs
+
+- **Names** are in the parts' props. If two devices rename the same tab, both names are kept, with a slash between them. The count beside the name says which device had seen the other's.
+- **An emptied tab stays**, unlike an emptied column (`keepsEmptyParts`), and so does a single tab. Taking tabs apart, or dropping them inside something else, leaves their names as headings.
+- **Which one is open** is in `BlockEditor.openTabs`. Like folding, it's a way of looking: not saved in the document, and not something to undo. The app keeps it if it likes, through `onOpenTab`.
+- **Going to a hidden block** opens its tab. `place` and `reveal` see to that, and so does undo, for the tab it changes something in. Commands act only on a text that's on show.
 
 ## Images
 
