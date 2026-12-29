@@ -59,7 +59,11 @@ public struct Block: Identifiable, Hashable, Sendable {
     public var version: Version
     /// The blocks in this one's parts, while it's being edited or drawn. In a document they follow it in the list instead, so
     /// this isn't saved. See `BlockTree`.
-    public internal(set) var contents: [Block] = []
+    public internal(set) var contents: [Block] {
+        get { held?.blocks ?? [] }
+        set { held = newValue.isEmpty ? nil : HeldBlocks(newValue) }
+    }
+    var held: HeldBlocks?
 
     public init(id: UUID = UUID(), _ kind: BlockKind = .paragraph, _ text: RichText = RichText(), indent: Int = 0,
                 props: [String: JSONValue] = [:], version: Version = Version(), contents: [Block] = []) {
@@ -75,7 +79,7 @@ public struct Block: Identifiable, Hashable, Sendable {
     /// Everything but the version.
     public func hasSameContent(as other: Block) -> Bool {
         kind == other.kind && text == other.text && indent == other.indent && props == other.props
-            && contents.count == other.contents.count && zip(contents, other.contents).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }
+            && (held === other.held || (contents.count == other.contents.count && zip(contents, other.contents).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }))
     }
 
     public var isDone: Bool {

@@ -85,14 +85,37 @@ enum PartHeights {
         var bottom: CGFloat
     }
 
+    /// A whole part, as it was asked for lately.
+    private struct Whole {
+        var blocks: [Block]
+        var width: CGFloat
+        var fonts: [UIFont]
+        var spacing: NSParagraphStyle
+        var isPrinting: Bool
+        var hidden: Set<UUID>
+        var outline: ObjectIdentifier, revision: Int
+        var height: CGFloat
+    }
+
     private static var known: [Key: Size] = [:]
+    private static var lately: [Whole] = []
     private static let nobody = UUID()
 
-    static func forget() { known = [:] }
+    static func forget() { (known, lately) = ([:], []) }
 
     static func height(of blocks: [Block], width: CGFloat, _ format: BlockText) -> CGFloat {
-        let hidden = format.hidden(in: blocks), shown = hidden.isEmpty ? blocks : blocks.filter { !hidden.contains($0.id) }
-        let fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)
+        let hidden = format.hidden(in: blocks), fonts = [format.theme.font(.paragraph), format.theme.font(.heading1)], spacing = format.theme.paragraphStyle(.paragraph, indent: 0)
+        let outline = ObjectIdentifier(format.outline), revision = format.outline.revision
+        // One letter asks for each part's height several times.
+        if let whole = lately.last(where: { $0.width == width && $0.isPrinting == format.isPrinting && $0.outline == outline && $0.revision == revision && $0.hidden == hidden
+            && $0.fonts == fonts && $0.spacing == spacing && $0.blocks == blocks }) { return whole.height }
+        let height = height(of: hidden.isEmpty ? blocks : blocks.filter { !hidden.contains($0.id) }, width, format, fonts, spacing)
+        if lately.count >= 24 { lately.removeFirst(12) }
+        lately.append(Whole(blocks: blocks, width: width, fonts: fonts, spacing: spacing, isPrinting: format.isPrinting, hidden: hidden, outline: outline, revision: revision, height: height))
+        return height
+    }
+
+    private static func height(of shown: [Block], _ width: CGFloat, _ format: BlockText, _ fonts: [UIFont], _ spacing: NSParagraphStyle) -> CGFloat {
         let keys = shown.enumerated().map { index, block in
             var block = block
             let height = format.outlineReaders.contains(block.kind) ? format.height(of: block, width: width - BlockTheme.inset(block.kind, indent: block.indent)) : nil
