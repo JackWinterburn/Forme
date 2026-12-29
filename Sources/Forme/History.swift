@@ -40,6 +40,8 @@ final class History: UndoManager, @unchecked Sendable {
     var selection = NSRange()
     /// Puts the text back as it was: what to replace with what, in order, then what to select.
     var restore: (([(range: NSRange, text: NSAttributedString)], NSRange) -> Void)?
+    /// Told of every change to the text, undoable or not: where, and what was replaced with what.
+    var onReplace: ((_ location: Int, _ old: NSAttributedString, _ new: NSAttributedString) -> Void)?
 
     override init() {
         super.init()
@@ -54,6 +56,7 @@ final class History: UndoManager, @unchecked Sendable {
         guard range.location != NSNotFound, NSMaxRange(oldRange) <= shadow.length else { return reset(storage) }
         let new = storage.attributedSubstring(from: range), old = shadow.attributedSubstring(from: oldRange)
         shadow.replaceCharacters(in: oldRange, with: new)
+        onReplace?(range.location, old, new)
         guard !isPaused, !isSame(old, new) else { return }
         redos = []
         if depth == 0 {
@@ -141,6 +144,7 @@ final class History: UndoManager, @unchecked Sendable {
     }
 
     private func reset(_ storage: NSTextStorage) {
+        onReplace?(0, NSAttributedString(attributedString: shadow), storage)
         shadow.setAttributedString(storage)
         removeAllActions()
     }

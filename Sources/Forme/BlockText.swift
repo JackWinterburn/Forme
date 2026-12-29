@@ -45,12 +45,23 @@ struct BlockText {
 
     var theme: BlockTheme
     var embeds: [BlockKind: BlockEmbed]
+    /// The document's headings, for the embeds that are made from them.
+    let outline = BlockOutline()
+    let outlineReaders: Set<BlockKind>
+
+    init(theme: BlockTheme, embeds: [BlockKind: BlockEmbed]) {
+        self.theme = theme
+        let outline = outline, readers = embeds.compactMapValues { $0.reading(outline) }
+        self.embeds = embeds.merging(readers) { $1 }
+        outlineReaders = Set(readers.keys)
+    }
 
     /// The embeds every editor and every PDF has, before the app's own.
     static let builtIn: [BlockKind: BlockEmbed] = [
         .divider: DividerEmbed(),
         .image: ImageEmbed(),
         .table: TableEmbed(),
+        .contents: ContentsEmbed(),
     ]
 
     func embed(_ kind: BlockKind) -> BlockEmbed { embeds[kind] ?? UnknownEmbed() }

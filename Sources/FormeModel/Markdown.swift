@@ -9,7 +9,7 @@ public enum Markdown {
         var result = ""
         var previous: Block?
         var numbers: [Int: Int] = [:]
-        for block in blocks {
+        for block in blocks.writingOutContents().blocks {
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
             if let previous { result += previous.kind.isList && block.kind.isList ? "\n" : "\n\n" }
             let pad = block.kind.isList ? String(repeating: "    ", count: block.indent) : ""
