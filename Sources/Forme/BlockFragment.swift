@@ -115,7 +115,8 @@ final class BlockFragment: NSTextLayoutFragment {
             triangle.fill()
         case .todo:
             let isDone = info.props["done"]?.bool == true
-            symbol(isDone ? "checkmark.square.fill" : "square", at: point, size: font.pointSize * 1.05, tint ?? (isDone ? theme.accent : theme.quiet))
+            // The words start no further in when they're large.
+            symbol(isDone ? "checkmark.square.fill" : "square", at: point, size: min(font.pointSize * 1.05, BlockTheme.indentStep * 0.8), tint ?? (isDone ? theme.accent : theme.quiet))
         default: break
         }
     }

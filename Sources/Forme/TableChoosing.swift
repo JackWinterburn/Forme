@@ -358,10 +358,10 @@ final class ColumnEdge: UIView, UIPointerInteractionDelegate, UIGestureRecognize
             guard var now = block.table, start.indices.contains(column), now.columnCount == start.count else { return }
             var width = max(start[column] + distance, 40 * scale)
             if now.fitsWidth, column + 1 < start.count {
-                // What this one gains, the next one gives. The rest are written as they are, or they'd be shared out afresh.
+                // What this one gains, the next one gives. All are written, so they keep their shares when the words or the page change size.
                 let both = start[column] + start[column + 1]
                 width = min(width, both - min(40 * scale, both / 2))
-                for (other, wide) in start.enumerated() where now.widths[other] != nil { now.setWidth(Double(wide / scale), column: other) }
+                for (other, wide) in start.enumerated() { now.setWidth(Double(wide / scale), column: other) }
                 now.setWidth(Double((both - width) / scale), column: column + 1)
             }
             now.setWidth(Double(width / scale), column: column)

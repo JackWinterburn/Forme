@@ -144,6 +144,7 @@ struct ImageTests {
         view.choose()
         _ = self.view(typist)
         #expect(view.isChosen && !view.grips[0].isHidden && typist.view.isFirstResponder)
+        #expect(try typist.view.caretRect(for: #require(typist.view.selectedTextRange).end).width == 0, "its frame shows it's chosen")
         // The page beside a narrow image is still the page.
         #expect(typist.view.embed(at: CGPoint(x: view.frame.minX + 20, y: view.frame.midY)) === view)
         #expect(typist.view.embed(at: CGPoint(x: view.frame.maxX - 20, y: view.frame.midY)) == nil)

@@ -164,7 +164,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         hint.isUserInteractionEnabled = false
         hint.isAccessibilityElement = false
         addSubview(hint)
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.show(view.blocks, keepsHistory: true) }
+        if !isPart {
+            // Tables, equations and what's in columns are made again with it.
+            registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.restyle(view.format) }
+        }
         guard isPart else {
             addSubview(header)
             return
@@ -628,6 +631,13 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         // All of it if there's room, or else where it ends.
         let whole = caret(range.location).map(end.union) ?? end, room = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
         show((whole.height < room - 40 ? whole : end).insetBy(dx: 0, dy: -12))
+    }
+
+    /// A chosen picture has a frame round it, and a caret as tall as it is would only get in the way.
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var rect = super.caretRect(for: position)
+        if string.length > 0, info(at: min(offset(from: beginningOfDocument, to: position), string.length - 1)).kind == .image { rect.size.width = 0 }
+        return rect
     }
 
     /// Scrolls no further than it takes to see something. The system's way of doing it is ignored at times while writing.
