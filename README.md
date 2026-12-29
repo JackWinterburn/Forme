@@ -11,6 +11,8 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Blocks:** text, four sizes of heading, bulleted, numbered, to-do and toggle lists, quotes, callouts, code, tables, dividers and images
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
 - **Page style:** a serif or monospaced font, smaller text and full width, for each document
+- **Icon and cover:** an emoji and a colour or picture at the top of a document
+- **Template buttons:** press one to add a copy of the blocks it holds
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Code:** coloured for 18 languages, with a button to copy it
 - **Dates and emoji:** `@friday` or `@3 March`, and `:rocket`
@@ -58,6 +60,10 @@ struct Page: View {
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 
 **Page style.** `editor.pageStyle` is the document's font, size and width. To start new documents with one, use `document.set(style, by: device)`.
+
+**Icon and cover.** Set `offersHeader` to offer them above the words, and `coverSources` for your ways to choose a picture. Keep the file, then set `editor.cover`. `chooseIcon()` and `chooseCover()` open the choices from a menu of yours.
+
+**Template buttons.** Forme shows a sheet to change one. To have images in them, set `onEditTemplate` and show a `TemplateEditor` yourself.
 
 **Counting.** `editor.wordCount` and `editor.selectionWordCount` give words, characters and a rough reading time. They read everything, so ask when a menu opens and not with each change. A SwiftUI menu that reads `editor.revision` counts afresh each time it opens.
 

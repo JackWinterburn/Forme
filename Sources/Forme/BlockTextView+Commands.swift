@@ -83,6 +83,7 @@ extension BlockTextView {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: table.id) }
             return
         }
+        if kind == .template { return insertTemplate() }
         guard kind.isText else { return insert([Block(kind)]) }
         edit(range, name: "Change Block") { blocks in
             // Choosing the same kind again goes back to plain text.
@@ -537,6 +538,7 @@ extension BlockTextView {
 extension BlockTextView: UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
+        if !isPart, recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         // A date opens its calendar while writing too, as there's little to change in it by hand.

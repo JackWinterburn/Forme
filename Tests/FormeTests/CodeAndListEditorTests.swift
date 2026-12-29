@@ -529,6 +529,16 @@ struct CodeAndListsInColumnsTests {
         typist.check()
     }
 
+    @Test func codeUnderAnIcon() {
+        let typist = Typist([Block(.code, "a"), text("b")]), view = typist.view
+        view.layoutIfNeeded()
+        let plain = view.textContainerInset.top
+        #expect(plain == 20 + view.theme.codeHeader)
+        typist.editor.icon = "🚀"
+        view.layoutIfNeeded()
+        #expect(view.textContainerInset.top == view.header.layout.words + view.theme.codeHeader && view.textContainerInset.top > plain, "room for both")
+    }
+
     @Test func datesAndEmojiInAColumn() throws {
         let typist = open([columns([Block()], [text("right")])]), left = try part(typist)
         func dates() -> [DateStamp] { typist.editor.document.blocks.flatMap(\.text.runs).compactMap(\.styles.date) }

@@ -42,7 +42,7 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .toggle, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .date, .emoji] + (2...4).map(columns)
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .turnInto(.template), .date, .emoji] + (2...4).map(columns)
 
     /// Containers don't go in one another, so these aren't offered there.
     var makesContainer: Bool { if case .columns = self { true } else { false } }
@@ -75,6 +75,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): "Divider"
         case .turnInto(.table): "Table"
         case .turnInto(.contents): "Table of contents"
+        case .turnInto(.template): "Template button"
         case .turnInto(let kind): kind.rawValue.capitalized
         case .indent: "Indent"
         case .outdent: "Outdent"
@@ -140,6 +141,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): "minus"
         case .turnInto(.table): "tablecells"
         case .turnInto(.contents): "list.bullet.indent"
+        case .turnInto(.template): "plus.rectangle.on.rectangle"
         case .turnInto: "square.dashed"
         case .indent: "increase.indent"
         case .outdent: "decrease.indent"
@@ -184,6 +186,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
         case .turnInto(.table): ["grid", "columns", "rows"]
         case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
+        case .turnInto(.template): ["button", "repeat", "copy"]
         case .addImage: ["photo", "picture"]
         case .columns: ["columns", "side by side", "layout"]
         case .insert(let insert): insert.aliases

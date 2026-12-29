@@ -19,6 +19,7 @@ public struct DocumentSettings: Hashable, Codable, Sendable {
 
     /// Never been changed.
     public var isEmpty: Bool { entries.isEmpty }
+    var keys: [String] { Array(entries.keys) }
 
     /// Nil unless someone has chosen it for this document.
     public subscript(key: String) -> JSONValue? {

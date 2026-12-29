@@ -84,6 +84,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// A change may have made the outline wrong.
     var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
+    /// The cover and icon.
+    private(set) lazy var header = PageHeader(self)
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
     /// The triangles beside toggles, and the hints under empty ones.
@@ -137,7 +139,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         hint.isAccessibilityElement = false
         addSubview(hint)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.show(view.blocks, keepsHistory: true) }
-        guard isPart else { return }
+        guard isPart else {
+            addSubview(header)
+            return
+        }
         // As tall as what's in it. The main text does the scrolling, and finding.
         isScrollEnabled = false
         alwaysBounceVertical = false
@@ -524,6 +529,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     override func layoutSubviews() {
         fitColumn()
         super.layoutSubviews()
+        if !isPart { header.place() }
         layoutExtras()
         // The keyboard came up: keep the caret in sight.
         if bounds.height < lastHeight, !isPart, let text = editor?.text, text.isFirstResponder { DispatchQueue.main.async { text.showSelection() } }
@@ -531,16 +537,16 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     /// Sets how wide the lines are.
-    private func fitColumn() {
-        if bounds.width != laidOutWidth, bounds.width > 0, !isPart {
+    func fitColumn(afresh: Bool = false) {
+        if afresh || bounds.width != laidOutWidth, bounds.width > 0, !isPart {
             laidOutWidth = bounds.width
             // Room on the left for the handle that moves a block.
             let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
-            textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
+            textContainerInset = UIEdgeInsets(top: header.measure(bounds.width).words, left: left + spare, bottom: 28, right: right + spare)
         }
         // The room code has above it for its buttons isn't given to the very first paragraph.
-        let top = (isPart ? 0 : 20) + (string.length > 0 && info(at: 0).kind == .code ? theme.codeHeader : 0)
+        let top = (isPart ? 0 : header.layout.words) + (string.length > 0 && info(at: 0).kind == .code ? theme.codeHeader : 0)
         if textContainerInset.top != top { textContainerInset.top = top }
     }
 
@@ -682,7 +688,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The embed under a point, if it deals with touches itself.
     func embed(at point: CGPoint) -> UIView? {
-        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
+        if !isPart, header.takes(point) { return header }
+        return embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
     }
 
     /// Puts the caret in an embed, such as a table.
@@ -758,6 +765,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     override func becomeFirstResponder() -> Bool {
         defer { refresh() }
+        root.header.cover.isMoving = false
         root.ownLastField = nil
         guard super.becomeFirstResponder() else { return false }
         takeFocus()
