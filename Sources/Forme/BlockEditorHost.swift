@@ -165,9 +165,12 @@ final class BlockEditorHost: UIView {
         switch hover.state {
         case .began, .changed:
             let point = hover.location(in: overlay)
+            text.header.pointer(at: hover.location(in: text))
             if !handle.isHidden, handle.frame.insetBy(dx: -6, dy: -4).contains(point) { return }
             hovered = block(at: point)?.info.id
-        default: hovered = nil
+        default:
+            hovered = nil
+            text.header.pointer(at: nil)
         }
         placeHandle()
     }

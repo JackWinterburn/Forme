@@ -28,7 +28,7 @@ extension BlockTextView {
         item[UTType.utf8PlainText.identifier] = blocks.count == 1 && blocks[0].kind.isText ? blocks[0].text.plain : Markdown.write(blocks)
         if let data = try? JSONEncoder().encode(blocks) { item[Self.blocksType] = data }
         // Another document has its own images, so take these along.
-        let files = blocks.compactMap(\.source).reduce(into: [String: Data]()) { files, source in
+        let files = blocks.flatMap(\.sources).reduce(into: [String: Data]()) { files, source in
             if let url = editor?.image(source), url.isFileURL { files[source] = try? Data(contentsOf: url) }
         }
         if !files.isEmpty, let data = try? JSONEncoder().encode(files) { item[Self.filesType] = data }

@@ -59,6 +59,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// A change may have made the outline wrong.
     var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
+    /// The cover and icon.
+    private(set) lazy var header = PageHeader(self)
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
 
@@ -100,6 +102,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         hint.isUserInteractionEnabled = false
         hint.isAccessibilityElement = false
         addSubview(hint)
+        addSubview(header)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.show(view.blocks, keepsHistory: true) }
     }
 
@@ -426,6 +429,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     override func layoutSubviews() {
         fitColumn()
         super.layoutSubviews()
+        header.place()
         layoutExtras()
         // The keyboard came up: keep the caret in sight.
         if bounds.height < lastHeight, isFirstResponder { DispatchQueue.main.async { [self] in scrollRangeToVisible(selectedRange) } }
@@ -433,13 +437,13 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     /// Sets how wide the lines are.
-    private func fitColumn() {
-        if bounds.width != laidOutWidth, bounds.width > 0 {
+    func fitColumn(afresh: Bool = false) {
+        if afresh || bounds.width != laidOutWidth, bounds.width > 0 {
             laidOutWidth = bounds.width
             // Room on the left for the handle that moves a block.
             let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
-            textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
+            textContainerInset = UIEdgeInsets(top: header.measure(bounds.width).words, left: left + spare, bottom: 28, right: right + spare)
         }
     }
 
@@ -566,7 +570,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The embed under a point, if it deals with touches itself.
     func embed(at point: CGPoint) -> UIView? {
-        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
+        if header.takes(point) { return header }
+        return embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
     }
 
     /// Puts the caret in an embed, such as a table.
@@ -624,6 +629,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     override func becomeFirstResponder() -> Bool {
         defer { refresh() }
+        header.cover.isMoving = false
         lastField = nil
         return super.becomeFirstResponder()
     }

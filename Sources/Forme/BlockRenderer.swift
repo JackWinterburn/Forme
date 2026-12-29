@@ -14,6 +14,7 @@ public struct BlockRenderer {
     private let manager = NSTextLayoutManager()
     private let supplier: FragmentSupplier
     private let fragments: [BlockFragment]
+    private let icon: String?, cover: PageCover?
 
     /// - Parameter width: The width of the words, without margins.
     public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
@@ -21,6 +22,7 @@ public struct BlockRenderer {
         theme.followsTextSize = false
         self.theme = theme
         self.image = image
+        (icon, cover) = (document.settings.icon, document.settings.cover)
         format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
         supplier = FragmentSupplier(theme: theme)
         let container = NSTextContainer(size: CGSize(width: width, height: 0))
@@ -61,14 +63,16 @@ public struct BlockRenderer {
         settings.documentInfo = [kCGPDFContextTitle as String: title]
         // Only headings that something leads to are given a name.
         let targets = Set(embedLinks().map(\.block))
+        let header = PrintedHeader(icon: icon, cover: cover, page: page.width, margin: margin)
         return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page), format: settings).pdfData { output in
-            for slice in slices(height: page.height - margin * 2) {
+            for slice in slices(height: page.height - margin * 2, first: page.height - margin - header.words) {
                 output.beginPage()
                 let context = output.cgContext
                 UIColor.white.setFill()
                 context.fill(CGRect(origin: .zero, size: page))
+                if slice.lowerBound == 0 { header.draw(in: context, theme: theme, image: image) }
                 context.saveGState()
-                context.translateBy(x: margin, y: margin - slice.lowerBound)
+                context.translateBy(x: margin, y: (slice.lowerBound == 0 ? header.words : margin) - slice.lowerBound)
                 draw(slice, in: context)
                 addLinks(slice, to: output)
                 addPlaces(slice, targets, to: output)
@@ -85,7 +89,9 @@ public struct BlockRenderer {
         return UIGraphicsImageRenderer(size: size, format: settings).image { output in
             UIColor.white.setFill()
             output.fill(CGRect(origin: .zero, size: size))
-            output.cgContext.translateBy(x: margin, y: margin)
+            let header = PrintedHeader(icon: icon, cover: cover, page: size.width, margin: margin)
+            header.draw(in: output.cgContext, theme: theme, image: image)
+            output.cgContext.translateBy(x: margin, y: header.words)
             draw(0..<size.height, in: output.cgContext)
         }
     }
@@ -122,8 +128,10 @@ public struct BlockRenderer {
 
     /// Cuts the document into pages: between blocks if possible, never just under a heading, and never so that a single line
     /// is left on its own.
-    func slices(height: CGFloat) -> [Range<CGFloat>] {
-        guard let last = fragments.last else { return [0..<height] }
+    /// - Parameter first: The room on the first page, if the icon or cover leaves it less.
+    func slices(height: CGFloat, first: CGFloat? = nil) -> [Range<CGFloat>] {
+        let first = first ?? height
+        guard let last = fragments.last else { return [0..<first] }
         var cuts: [CGFloat] = []
         var afterHeading = false
         for fragment in fragments {
@@ -142,7 +150,7 @@ public struct BlockRenderer {
         let end = extent(last).upperBound
         var result: [Range<CGFloat>] = []
         var top: CGFloat = 0
-        while end - top > height {
+        while case let height = top == 0 ? first : height, end - top > height {
             // With nowhere good to cut, as in an enormous image, cut anyway.
             let cut = cuts.last { $0 > top + 1 && $0 <= top + height } ?? top + height
             result.append(top..<cut)
@@ -182,6 +190,33 @@ public struct BlockRenderer {
                 if slice.contains(rect.midY) { output.setURL(url, for: rect.applying(toPage)) }
                 return true
             }
+        }
+    }
+}
+
+/// The icon and cover at the top of the first page.
+@MainActor
+struct PrintedHeader {
+    let icon: String?, cover: PageCover?
+    /// The bottom of the cover, the top of the icon, and where the words start.
+    let bottom: CGFloat, top: CGFloat, words: CGFloat
+    private let page: CGFloat, margin: CGFloat, side: CGFloat
+
+    init(icon: String?, cover: PageCover?, page: CGFloat, margin: CGFloat) {
+        (self.icon, self.cover, self.page, self.margin) = (icon, cover, page, margin)
+        side = (page * 0.08).rounded()
+        bottom = cover == nil ? 0 : (page * 0.22).rounded()
+        top = cover == nil ? margin : bottom - side / 2
+        words = icon != nil ? top + side + 14 : cover != nil ? bottom + 28 : margin
+    }
+
+    func draw(in context: CGContext, theme: BlockTheme, image: (String) -> URL?) {
+        guard icon != nil || cover != nil else { return }
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            UIGraphicsPushContext(context)
+            cover?.draw(in: CGRect(x: 0, y: 0, width: page, height: bottom), context, theme: theme, image: image)
+            if let icon { NSAttributedString(string: icon, attributes: [.font: UIFont.systemFont(ofSize: side * 0.82)]).draw(at: CGPoint(x: margin - 2, y: top)) }
+            UIGraphicsPopContext()
         }
     }
 }

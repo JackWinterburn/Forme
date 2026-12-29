@@ -76,6 +76,7 @@ extension BlockTextView {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: table.id) }
             return
         }
+        if kind == .template { return insertTemplate() }
         guard kind.isText else { return insert([Block(kind)]) }
         edit(range, name: "Change Block") { blocks in
             // Choosing the same kind again goes back to plain text.
@@ -159,11 +160,7 @@ extension BlockTextView {
 
     private func duplicate(_ range: NSRange) {
         edit(family(of: range), name: "Duplicate") { blocks in
-            let copies = blocks.map { block in
-                var copy = block
-                copy.id = UUID()
-                return copy
-            }
+            let copies = blocks.renewed()
             blocks += copies
             return Selection(copies[0].id, 0)
         }
@@ -486,6 +483,7 @@ extension BlockTextView {
 extension BlockTextView: UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
+        if recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         return (!isFirstResponder || recognizer.modifierFlags.contains(.command)) && link(at: recognizer.location(in: self)) != nil

@@ -35,21 +35,13 @@ extension BlockTextView {
     /// Opens the choice of icon and colour for a callout, from its icon if it has one.
     func chooseIcon(_ id: UUID) {
         layoutIfNeeded()
-        guard let editor, let presenter, let range = range(of: id) else { return }
-        let picker = UIHostingController(rootView: CalloutPicker(editor: editor, id: id))
-        picker.sizingOptions = .preferredContentSize
-        picker.modalPresentationStyle = .popover
-        picker.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
-        guard let popover = picker.popoverPresentationController else { return }
-        popover.delegate = PopoverKeeper.shared
-        popover.sourceView = self
-        popover.sourceRect = icons[id]?.frame ?? caretRect(for: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument)
-        presenter.present(picker, animated: true)
+        guard let editor, let range = range(of: id) else { return }
+        popover(CalloutPicker(editor: editor, id: id), from: icons[id]?.frame ?? caretRect(for: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument))
     }
 }
 
 /// Keeps a popover a popover on a phone, where it would be a sheet.
-private final class PopoverKeeper: NSObject, UIPopoverPresentationControllerDelegate {
+final class PopoverKeeper: NSObject, UIPopoverPresentationControllerDelegate {
     static let shared = PopoverKeeper()
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
 }
@@ -61,15 +53,14 @@ struct CalloutPicker: View {
     @State private var background: BlockColor?
 
     private static let emoji = ["💡", "📌", "⚠️", "✅", "❌", "❓", "❗️", "📝", "🎯", "🔥", "⭐️"]
-    private static let across = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Icon").font(.footnote.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 3).accessibilityAddTraits(.isHeader)
+                PickerTitle("Icon")
                 Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-                    rows([CalloutIcon.none] + CalloutIcon.symbols.map(CalloutIcon.symbol))
-                    rows(Self.emoji.map(CalloutIcon.emoji), then: AnyView(EmojiField(current: other) { set(.emoji($0)) }))
+                    IconRows(icons: [CalloutIcon.none] + CalloutIcon.symbols.map(CalloutIcon.symbol), current: icon, pick: set)
+                    IconRows(icons: Self.emoji.map(CalloutIcon.emoji), current: icon, other: other, takesAnother: true, pick: set)
                 }
             }
             ColorRow(title: "Colour", background: true, current: background) { choice in
@@ -92,18 +83,29 @@ struct CalloutPicker: View {
         icon = new
         editor.change(id, name: "Icon") { $0.icon = new }
     }
+}
 
-    private func rows(_ icons: [CalloutIcon], then last: AnyView? = nil) -> some View {
+/// Rows of icons to choose from, with a place at the end for any other emoji.
+struct IconRows: View {
+    let icons: [CalloutIcon]
+    let current: CalloutIcon?
+    /// An emoji that isn't one of those on offer.
+    var other: String?
+    var takesAnother = false
+    let pick: (CalloutIcon) -> Void
+    private static let across = 6
+
+    var body: some View {
         ForEach(Array(stride(from: 0, to: icons.count, by: Self.across)), id: \.self) { start in
             GridRow {
                 ForEach(icons[start..<min(start + Self.across, icons.count)], id: \.self, content: button)
-                if start + Self.across > icons.count, let last { last.frame(width: 44, height: 36).accessibilityLabel("Another emoji") }
+                if start + Self.across > icons.count, takesAnother { EmojiField(current: other) { pick(.emoji($0)) }.frame(width: 44, height: 36).accessibilityLabel("Another emoji") }
             }
         }
     }
 
     private func button(_ choice: CalloutIcon) -> some View {
-        Button { set(choice) } label: {
+        Button { pick(choice) } label: {
             Group {
                 switch choice {
                 case .none: Image(systemName: "nosign").foregroundStyle(.secondary)
@@ -113,12 +115,12 @@ struct CalloutPicker: View {
             }
             .font(.system(size: 18))
             .frame(width: 44, height: 36)
-            .background(choice == icon ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+            .background(choice == current ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label(choice))
-        .accessibilityAddTraits(choice == icon ? .isSelected : [])
+        .accessibilityAddTraits(choice == current ? .isSelected : [])
     }
 
     private func label(_ choice: CalloutIcon) -> String {
