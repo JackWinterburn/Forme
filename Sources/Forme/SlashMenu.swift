@@ -50,14 +50,28 @@ final class SlashMenu: UIView {
         let next = typed.isEmpty ? everything : everything.filter { command in
             command.title.lowercased().contains(typed) || command.aliases.contains { $0.hasPrefix(typed) }
         }
-        guard !next.isEmpty, !typed.hasPrefix(" ") else { return false }
-        if next != shown {
-            shown = next
+        let shown = Self.colors(typed, among: next)
+        guard !shown.isEmpty, !typed.hasPrefix(" ") else { return false }
+        if shown != self.shown {
+            self.shown = shown
             chosen = 0
             rebuild()
             (superview as? BlockOverlay)?.setNeedsLayout()
         }
         return true
+    }
+
+    /// Adds the colours that are being typed. They come first unless what's typed is the start of something else's name, as
+    /// "red" isn't, though it's in "Numbered".
+    private static func colors(_ typed: String, among others: [BlockCommand]) -> [BlockCommand] {
+        let colors = typed.count < 2 ? [] : BlockCommand.colors.filter { command in
+            guard case .blockColor(let choice) = command else { return false }
+            let names = [choice.title.lowercased(), choice.title.lowercased().replacing("grey", with: "gray").replacing("colour", with: "color")]
+            let groups = choice.isBackground ? ["background"] : ["colour", "color"]
+            return names.contains { $0.hasPrefix(typed) } || (typed.count > 3 && groups.contains { $0.hasPrefix(typed) })
+        }
+        let isNamed = others.contains { command in command.title.lowercased().split(separator: " ").contains { $0.hasPrefix(typed) } || command.aliases.contains { $0.hasPrefix(typed) } }
+        return isNamed ? others + colors : colors + others
     }
 
     func step(_ step: Int) {

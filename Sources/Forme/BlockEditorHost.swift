@@ -209,6 +209,11 @@ final class BlockEditorHost: UIView {
         if NSIntersectionRange(whole, text.selectedRange).length == 0, !NSLocationInRange(text.selectedRange.location, range) {
             text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         }
+        menuButton.menu = options(handled, range)
+        menuButton.performPrimaryAction()
+    }
+
+    func options(_ handled: UUID, _ range: NSRange) -> UIMenu {
         func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
             var on = false
             if case .turnInto(let kind) = command { on = text.editor?.state.kind == kind }
@@ -221,12 +226,12 @@ final class BlockEditorHost: UIView {
             UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
-        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + fold + [
+        let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak self] _ in self?.text.chooseIcon(handled) }] : []
+        return UIMenu(children: (isText ? [kinds] : []) + [text.colorMenu()] + callout + fold + text.appActions(handledRange ?? range) + [
             UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
         ] + columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) } + [
             UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
         ])
-        menuButton.performPrimaryAction()
     }
 
     /// What there is about columns in a block's options.

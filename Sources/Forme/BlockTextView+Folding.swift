@@ -124,22 +124,40 @@ extension BlockTextView: NSTextContentStorageDelegate {
         }
     }
 
-    func reveal(_ id: UUID) {
+    func reveal(_ id: UUID, flashing: Bool = false) {
         if !isPart, range(of: id) == nil, let outer = container(of: id) { return reveal(id, in: outer) }
-        guard let range = range(of: id), let manager = textLayoutManager else { return }
+        guard let range = range(of: id) else { return }
         if foldedAway.contains(id) { unfold(over: id) }
         selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
+        scroll(to: range, below: 12)
+        if flashing { flash(id) }
+    }
+
+    /// The first block to start on screen and how far down that is, unless the document is at its very beginning.
+    var topBlock: (id: UUID, distance: CGFloat)? {
+        let top = contentOffset.y + adjustedContentInset.top
+        guard top > 1 else { return nil }
+        func distance(_ fragment: BlockFragment) -> CGFloat { fragment.layoutFragmentFrame.minY + textContainerInset.top - top }
+        let blocks = visibleBlocks()
+        // One long paragraph can fill it.
+        guard let block = blocks.first(where: { distance($0.fragment) >= 0 && distance($0.fragment) < bounds.height }) ?? blocks.last(where: { distance($0.fragment) < 0 }) else { return nil }
+        return (block.info.id, distance(block.fragment))
+    }
+
+    /// Puts a block so far below the top of the screen.
+    func scroll(to range: NSRange, below distance: CGFloat) {
+        guard let manager = textLayoutManager else { return }
         layoutIfNeeded()
         // Everything above has to be measured before it's known how far down this is.
         manager.ensureLayout(for: manager.documentRange)
         guard let start = manager.location(manager.documentRange.location, offsetBy: range.location), let fragment = manager.textLayoutFragment(for: start) else { return }
-        scroll(to: fragment.layoutFragmentFrame.minY + textContainerInset.top)
+        scroll(to: fragment.layoutFragmentFrame.minY + textContainerInset.top - distance)
     }
 
     private func scroll(to y: CGFloat) {
         guard let manager = textLayoutManager else { return }
         let top = -adjustedContentInset.top, lowest = max(manager.usageBoundsForTextContainer.maxY + textContainerInset.top + textContainerInset.bottom + adjustedContentInset.bottom - bounds.height, top)
-        let y = y - adjustedContentInset.top - 12
+        let y = y - adjustedContentInset.top
         setContentOffset(CGPoint(x: 0, y: min(max(y, top), lowest)), animated: false)
         setNeedsLayout()
     }
