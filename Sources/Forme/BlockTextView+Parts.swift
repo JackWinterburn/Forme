@@ -86,17 +86,21 @@ extension BlockTextView {
         history.settle(inner: innerSelection)
     }
 
+    /// Sees that there are views for what's in a container. Far out of sight there are none yet, so it's scrolled to.
+    func showParts(of id: UUID) {
+        layoutIfNeeded()
+        if embedViews[id] == nil || embedViews[id]?.view.isHidden == true, let range = range(of: id) {
+            scroll(to: range, below: 60)
+            layoutIfNeeded()
+        }
+        embedViews[id]?.view.layoutIfNeeded()
+    }
+
     /// Selects something in whichever text it's in, and scrolls to it.
     func place(_ selection: Selection, focus: Bool) {
         if isPart { return editor?.view.place(selection, focus: focus) ?? () }
         if range(of: selection.start.block) == nil, let outer = container(of: selection.start.block) {
-            layoutIfNeeded()
-            if embedViews[outer] == nil || embedViews[outer]?.view.isHidden == true, let range = range(of: outer) {
-                // Out of sight, so there's no view for it yet.
-                scrollRangeToVisible(NSRange(location: range.location, length: 1))
-                layoutIfNeeded()
-            }
-            embedViews[outer]?.view.layoutIfNeeded()
+            showParts(of: outer)
             if let text = editor?.text(holding: selection.start.block) {
                 if !focus || !text.becomeFirstResponder() { text.takeFocus() }
                 text.select(selection)

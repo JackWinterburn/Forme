@@ -91,6 +91,7 @@ class PartsView: UIView {
         texts[part] = text
         text.load(block.contents(of: part))
         addSubview(text)
+        editor.view.search.remark(text)
         return text
     }
 

@@ -80,6 +80,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// The blocks in folded sections.
     var foldedAway: Set<UUID> = []
     var isOpening = false
+    /// What the system's find bar looks through. The main text's is the only one used.
+    private(set) lazy var search = DocumentSearch(self)
     /// A change may have made the outline wrong.
     var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
@@ -254,6 +256,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         updateOutline()
         showCaret()
         refresh()
+        if !isPart { search.changed() }
     }
 
     /// Shows the same blocks in another theme.
@@ -396,7 +399,9 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         updateOutline()
         showCaret()
         refresh()
-        if !isPart { editor?.changed() }
+        guard !isPart else { return }
+        search.changed()
+        editor?.changed()
     }
 
     /// Catches up with a change to the words or the selection.
