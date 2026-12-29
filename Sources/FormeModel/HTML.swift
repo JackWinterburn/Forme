@@ -29,6 +29,7 @@ public enum HTML {
             case .heading1: result += "<h1\(style)>\(text)</h1>"
             case .heading2: result += "<h2\(style)>\(text)</h2>"
             case .heading3: result += "<h3\(style)>\(text)</h3>"
+            case .heading4: result += "<h4\(style)>\(text)</h4>"
             case .quote: result += "<blockquote\(style)>\(text)</blockquote>"
             case .callout: result += "<aside\(block.icon.stored.map { " data-icon=\"\(escaped($0))\"" } ?? "")\(style)>\(text)</aside>"
             case .code: result += "<pre\(style)><code>\(escaped(block.text.plain))</code></pre>"
@@ -187,7 +188,8 @@ public enum HTML {
             case "a": element.link = tag.attributes["href"].flatMap { HTML.isSafe($0) ? $0 : nil }
             case "h1": kind = .heading1
             case "h2": kind = .heading2
-            case "h3", "h4", "h5", "h6": kind = .heading3
+            case "h3": kind = .heading3
+            case "h4", "h5", "h6": kind = .heading4
             case "pre": kind = .code
             case "blockquote": kind = .quote
             case "aside": kind = .callout

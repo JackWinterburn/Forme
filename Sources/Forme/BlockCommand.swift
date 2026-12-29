@@ -32,7 +32,7 @@ public enum BlockCommand: Hashable, Sendable {
     case undo, redo
 
     /// The kinds on offer, in order.
-    public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .todo, .bullet, .numbered, .quote, .callout, .code]
+    public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
     public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)]
     /// What it offers besides, once enough has been typed to know that a colour is wanted.
@@ -53,6 +53,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.heading1): "Heading 1"
         case .turnInto(.heading2): "Heading 2"
         case .turnInto(.heading3): "Heading 3"
+        case .turnInto(.heading4): "Heading 4"
         case .turnInto(.todo): "To-do list"
         case .turnInto(.bullet): "Bulleted list"
         case .turnInto(.numbered): "Numbered list"
@@ -81,7 +82,7 @@ public enum BlockCommand: Hashable, Sendable {
         }
     }
 
-    /// Its icon. Headings are H1, H2 and H3, which the system has no symbols for.
+    /// Its icon. Headings are H1 to H4, which the system has no symbols for.
     @MainActor public var image: UIImage {
         if case .color(let choice) = self { return choice.image }
         if case .blockColor(let choice) = self { return choice.image }
@@ -89,6 +90,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.heading1): "H1"
         case .turnInto(.heading2): "H2"
         case .turnInto(.heading3): "H3"
+        case .turnInto(.heading4): "H4"
         default: nil
         }
         guard let level else { return UIImage(systemName: symbol) ?? UIImage() }
@@ -109,7 +111,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .color, .blockColor: "paintpalette"
         case .lastColor: "paintbrush.pointed"
         case .turnInto(.paragraph): "text.alignleft"
-        case .turnInto(.heading1), .turnInto(.heading2), .turnInto(.heading3): "textformat.size"
+        case .turnInto(.heading1), .turnInto(.heading2), .turnInto(.heading3), .turnInto(.heading4): "textformat.size"
         case .turnInto(.todo): "checklist"
         case .turnInto(.bullet): "list.bullet"
         case .turnInto(.numbered): "list.number"
@@ -145,6 +147,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.heading1): ["h1", "title"]
         case .turnInto(.heading2): ["h2", "subtitle"]
         case .turnInto(.heading3): ["h3"]
+        case .turnInto(.heading4): ["h4"]
         case .turnInto(.todo): ["todo", "checkbox", "task", "checklist"]
         case .turnInto(.bullet): ["ul", "points", "unordered"]
         case .turnInto(.numbered): ["ol", "ordered"]
@@ -163,6 +166,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.heading1): "#"
         case .turnInto(.heading2): "##"
         case .turnInto(.heading3): "###"
+        case .turnInto(.heading4): "####"
         case .turnInto(.todo): "[]"
         case .turnInto(.bullet): "-"
         case .turnInto(.numbered): "1."
@@ -197,6 +201,19 @@ public enum BlockCommand: Hashable, Sendable {
                                    input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
         command.wantsPriorityOverSystemBehavior = true
         return command
+    }
+
+    /// For the menu bar, which also lists kinds of block without a shortcut.
+    @MainActor var menuCommand: UICommand? {
+        if let keyCommand { return keyCommand }
+        guard case .turnInto(let kind) = self else { return nil }
+        return UICommand(title: title, image: image, action: #selector(BlockTextView.runShortcut(_:)), propertyList: kind.rawValue)
+    }
+
+    /// What an item made by either of those does.
+    static func of(_ item: UICommand) -> BlockCommand? {
+        if let index = item.propertyList as? Int { return shortcuts.indices.contains(index) ? shortcuts[index].command : nil }
+        return (item.propertyList as? String).map { .turnInto(BlockKind($0)) }
     }
 }
 
@@ -265,7 +282,7 @@ public enum BlockMenu {
     }
 
     static func make() -> UIMenu {
-        func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap(\.keyCommand)) }
+        func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap(\.menuCommand)) }
         return UIMenu(title: "Format", identifier: .format, children: [
             group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .lastColor, .link]),
             group(BlockCommand.kinds.map { .turnInto($0) }),

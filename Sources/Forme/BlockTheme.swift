@@ -14,6 +14,8 @@ public struct BlockTheme {
     public var highlight = UIColor.systemYellow.withAlphaComponent(0.35)
     /// The size of ordinary words, before the reader's own text size setting.
     public var size: CGFloat = 17
+    /// Of everything but code.
+    public var typeface = DocumentFont.standard
     /// Off when printing, so a PDF looks the same whoever makes it.
     public var followsTextSize = true
     /// The widest a line gets, so long ones stay easy to read.
@@ -23,7 +25,13 @@ public struct BlockTheme {
 
     /// This theme with a document's own settings on top.
     func applying(_ settings: DocumentSettings) -> BlockTheme {
-        self
+        let style = PageStyle(settings)
+        var theme = self
+        if style.font != .standard { theme.typeface = style.font }
+        // 20 becomes 17, 17 becomes 15 and 15 becomes 13.
+        if style.isSmall { theme.size = (size * 0.87).rounded() }
+        if style.isWide { theme.columnWidth = .infinity }
+        return theme
     }
 
     // MARK: Colours
@@ -50,15 +58,24 @@ public struct BlockTheme {
         case .heading1: (size * 1.76, .bold, .title1)
         case .heading2: (size * 1.41, .bold, .title2)
         case .heading3: (size * 1.18, .semibold, .title3)
+        case .heading4: (size, .semibold, .body)
         default: (size, .regular, .body)
         }
-        let isMono = kind == .code || styles.contains(.code)
+        let isMono = kind == .code || styles.contains(.code) || typeface == .mono
         let heavy = styles.contains(.bold) ? (kind.isHeading ? UIFont.Weight.heavy : .bold) : weight
         var font = isMono ? UIFont.monospacedSystemFont(ofSize: points * 0.9, weight: heavy) : UIFont.systemFont(ofSize: points, weight: heavy)
+        if !isMono, typeface == .serif, let serif = font.fontDescriptor.withDesign(.serif) { font = UIFont(descriptor: serif, size: font.pointSize) }
         if styles.contains(.italic), let slanted = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
             font = UIFont(descriptor: slanted, size: font.pointSize)
         }
         return followsTextSize ? UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font) : font
+    }
+
+    /// For the numbers of a list, which line up when their digits are all as wide.
+    func digits(_ font: UIFont) -> UIFont {
+        guard typeface != .standard else { return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular) }
+        let feature: [UIFontDescriptor.FeatureKey: Int] = [.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]
+        return UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: [feature]]), size: font.pointSize)
     }
 
     /// Where a block's words start, from the left of the column.
@@ -85,6 +102,7 @@ public struct BlockTheme {
         case .heading1: style.paragraphSpacingBefore = 18
         case .heading2: style.paragraphSpacingBefore = 14
         case .heading3: style.paragraphSpacingBefore = 9
+        case .heading4: style.paragraphSpacingBefore = 6
         case .bullet, .numbered, .todo: style.paragraphSpacing = 5
         case .code, .callout:
             style.tailIndent = -Self.boxPadding

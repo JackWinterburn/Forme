@@ -40,6 +40,8 @@ Merging gives the same answer whichever way round the copies are, so devices agr
 
 `DocumentSettings` holds how one document looks, such as its font: named values, each with a `Version` of its own, so two settings changed on two devices are both kept. `BlockEditor.set` changes one as a step that can be undone. `BlockTheme.applying` turns the app's theme into the document's, for the screen and for PDFs alike, and `BlockEditor.restyle` shows the document afresh when either changes.
 
+`PageStyle` is the first three: `font` ("serif" or "mono"), `small` and `wide`. Each is absent when it's as usual, so an ordinary document has no settings at all. A PDF takes the font and size, and has a width of its own.
+
 An app from before there were settings leaves them out when it saves.
 
 ## Colours
