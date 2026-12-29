@@ -65,10 +65,25 @@ final class BlockEditorHost: UIView {
     private var visible: [(info: BlockInfo, fragment: BlockFragment, location: Int)] = []
     private var hovered: UUID?
     private var handled: UUID?
+    /// Room kept for bars and the top of the screen. The bottom's own is added here, as it goes when the keyboard comes up.
+    var insets = UIEdgeInsets.zero { didSet { if insets != oldValue { inset() } } }
     private weak var menu: SlashMenu?
     private var menuAnchor = CGRect.zero
     private var drag: (range: NSRange, target: Int?, ghost: UIView, offset: CGFloat)?
     private var autoscroll: CADisplayLink?
+
+    private func inset() {
+        var all = insets
+        all.bottom += safeAreaInsets.bottom
+        guard text.contentInset != all else { return }
+        text.contentInset = all
+        text.verticalScrollIndicatorInsets = all
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        inset()
+    }
 
     init(_ text: BlockTextView) {
         self.text = text
@@ -242,7 +257,7 @@ final class BlockEditorHost: UIView {
     }
 
     @objc private func scrollWhileDragging() {
-        let edge: CGFloat = 70, top = safeAreaInsets.top + text.contentInset.top, bottom = bounds.height - safeAreaInsets.bottom - text.contentInset.bottom
+        let edge: CGFloat = 70, top = text.contentInset.top, bottom = bounds.height - text.contentInset.bottom
         let speed = dragY < top + edge ? (dragY - top - edge) / 6 : dragY > bottom - edge ? (dragY - bottom + edge) / 6 : 0
         guard speed != 0 else { return }
         let lowest = max(text.contentSize.height + text.adjustedContentInset.bottom - text.bounds.height, -text.adjustedContentInset.top)
@@ -279,7 +294,7 @@ final class BlockEditorHost: UIView {
     private func placeMenu() {
         guard let menu, menu.superview === overlay else { return }
         let caret = text.convert(menuAnchor, to: overlay)
-        let top = safeAreaInsets.top + text.contentInset.top + 8, bottom = bounds.height - safeAreaInsets.bottom - text.contentInset.bottom - 8
+        let top = text.contentInset.top + 8, bottom = bounds.height - text.contentInset.bottom - 8
         let below = bottom - caret.maxY - 6, above = caret.minY - 6 - top
         let goesBelow = below >= min(CGFloat(menu.shown.count) * SlashMenu.rowHeight + 12, 220) || below >= above
         menu.tallest = min(max(goesBelow ? below : above, 90), 380)

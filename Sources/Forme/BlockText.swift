@@ -142,14 +142,20 @@ struct BlockText {
     // MARK: Reading
 
     static func eachBlock(in text: NSAttributedString, _ body: (BlockInfo, NSRange) -> Void) {
+        _ = first(in: text) { body($0, $1); return false }
+    }
+
+    /// The first block that passes, looking no further once it's found.
+    static func first(in text: NSAttributedString, where test: (BlockInfo, NSRange) -> Bool) -> (info: BlockInfo, range: NSRange)? {
         let string = text.string as NSString
         var location = 0
         while location < string.length {
             let range = string.paragraphRange(for: NSRange(location: location, length: 0))
             let info = text.attribute(.block, at: NSMaxRange(range) - 1, effectiveRange: nil) as? BlockInfo ?? BlockInfo(Block())
-            body(info, range)
+            if test(info, range) { return (info, range) }
             location = NSMaxRange(range)
         }
+        return nil
     }
 
     static func blocks(in text: NSAttributedString) -> [Block] {

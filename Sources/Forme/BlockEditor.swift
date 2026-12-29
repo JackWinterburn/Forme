@@ -46,6 +46,9 @@ public final class BlockEditor {
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
 
+    /// While an embed's view has a menu open. The system would give the text the focus then, as if someone had gone back to writing.
+    @ObservationIgnored public var keepsFocusAway = false
+
     @ObservationIgnored public let theme: BlockTheme
     @ObservationIgnored let format: BlockText
     @ObservationIgnored private let device: String
@@ -96,7 +99,14 @@ public final class BlockEditor {
     /// Puts linked words in at the caret, or makes a link of the words selected.
     public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { view.insertLink(address, title: title) } }
 
-    public func block(_ id: UUID) -> Block? { view.blocks.first { $0.id == id } }
+    public func block(_ id: UUID) -> Block? { view.block(id) }
+
+    /// How many blocks have this source, such as the original of an image and its copies.
+    public func count(ofSource source: String) -> Int {
+        var count = 0
+        view.eachBlock { if $0.props["source"]?.string == source { count += 1 } }
+        return count
+    }
 
     /// Changes one block. This is how an embed's view changes its own.
     /// - Parameters:
@@ -163,8 +173,8 @@ public final class BlockEditor {
     func imageURL(_ block: Block) -> URL? { block.source.flatMap(image) }
 }
 
-/// Shows a document for editing.
-public struct BlockEditorView: UIViewRepresentable {
+/// Shows a document for editing. It fills the screen from edge to edge, and keeps its words clear of the safe area and the keyboard.
+public struct BlockEditorView: View {
     private let editor: BlockEditor
     private let insets: UIEdgeInsets
 
@@ -174,12 +184,23 @@ public struct BlockEditorView: UIViewRepresentable {
         self.insets = insets
     }
 
-    public func makeUIView(context: Context) -> UIView { BlockEditorHost(editor.view) }
+    public var body: some View {
+        GeometryReader { space in
+            HostView(editor: editor, insets: insets, safeTop: space.safeAreaInsets.top).ignoresSafeArea(.container)
+        }
+    }
+}
 
-    public func updateUIView(_ view: UIView, context: Context) {
-        guard editor.view.contentInset != insets else { return }
-        editor.view.contentInset = insets
-        editor.view.verticalScrollIndicatorInsets = insets
+private struct HostView: UIViewRepresentable {
+    let editor: BlockEditor
+    let insets: UIEdgeInsets
+    /// UIKit's own changes with every frame while the editor is scaled in or out, and the words would slide about.
+    let safeTop: CGFloat
+
+    func makeUIView(context: Context) -> BlockEditorHost { BlockEditorHost(editor.view) }
+
+    func updateUIView(_ host: BlockEditorHost, context: Context) {
+        host.insets = UIEdgeInsets(top: insets.top + safeTop, left: insets.left, bottom: insets.bottom, right: insets.right)
     }
 }
 #endif

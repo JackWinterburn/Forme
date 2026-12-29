@@ -527,4 +527,40 @@ struct RendererTests {
         #expect(open < .seconds(3) && type < .seconds(1.5) && split < .seconds(0.7))
     }
 }
+
+@MainActor struct LongDocumentTests {
+    @Test func onlyBlocksOnScreenAreLookedAt() async throws {
+        let typist = Typist((0..<1500).map { Block($0 % 10 == 0 ? .todo : .paragraph, RichText("Line \($0)")) })
+        #expect((1..<150).contains(typist.view.visibleBlocks().count))
+        for _ in 0..<12 {
+            typist.view.contentOffset.y += 400
+            typist.window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            #expect(typist.view.visibleBlocks().count < 150)
+        }
+        // And those that are get their tick boxes.
+        try await Task.sleep(for: .milliseconds(200))
+        typist.view.setNeedsLayout(); typist.view.layoutIfNeeded()
+        let todos = typist.view.visibleBlocks().filter { $0.info.kind == .todo }
+        #expect(!todos.isEmpty)
+    }
+
+    @Test func blocksAreFoundByIdAndSource() throws {
+        let picture = Block(.image, props: ["source": .string("a.png")])
+        let typist = Typist([Block(.paragraph, "one"), picture, Block(.image, props: ["source": .string("a.png")]), Block(.paragraph, "two")])
+        let blocks = typist.editor.document.blocks
+        for block in blocks { #expect(typist.editor.block(block.id) == block) }
+        #expect(typist.editor.block(UUID()) == nil)
+        #expect(typist.editor.count(ofSource: "a.png") == 2 && typist.editor.count(ofSource: "b.png") == 0)
+    }
+
+    @Test func focusStaysAwayWhenAsked() {
+        let typist = Typist([Block(.paragraph, "one")])
+        typist.window.makeKeyAndVisible()
+        typist.editor.keepsFocusAway = true
+        #expect(!typist.view.becomeFirstResponder())
+        typist.editor.keepsFocusAway = false
+        #expect(typist.view.becomeFirstResponder())
+    }
+}
 #endif

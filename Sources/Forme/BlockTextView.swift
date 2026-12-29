@@ -72,7 +72,11 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         font = theme.font(.paragraph)
         textContainer.lineFragmentPadding = 0
         alwaysBounceVertical = true
-        contentInsetAdjustmentBehavior = .always
+        contentInsetAdjustmentBehavior = .never // the host sees to it
+        #if targetEnvironment(macCatalyst)
+        // It would be a band with a line under it, across the top of the page.
+        if #available(iOS 26, *) { topEdgeEffect.isHidden = true }
+        #endif
         keyboardDismissMode = .interactive
         isFindInteractionEnabled = true
         // The format bar has these.
@@ -105,6 +109,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     var string: NSString { textStorage.string as NSString }
     var blocks: [Block] { BlockText.blocks(in: textStorage) }
 
+    func eachBlock(_ body: (BlockInfo) -> Void) { BlockText.eachBlock(in: textStorage) { info, _ in body(info) } }
+
+    func block(_ id: UUID) -> Block? {
+        BlockText.first(in: textStorage) { info, _ in info.id == id }.flatMap { BlockText.blocks(in: textStorage.attributedSubstring(from: $0.range)).first }
+    }
+
     func paragraph(at location: Int) -> NSRange {
         string.length == 0 ? NSRange() : string.paragraphRange(for: NSRange(location: min(max(location, 0), string.length - 1), length: 0))
     }
@@ -133,11 +143,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     func location(of place: Place) -> Int? {
-        var result: Int?
-        BlockText.eachBlock(in: textStorage) { info, range in
-            if result == nil, info.id == place.block { result = range.location + min(place.offset, range.length - 1) }
-        }
-        return result
+        BlockText.first(in: textStorage) { info, _ in info.id == place.block }.map { $0.range.location + min(place.offset, $0.range.length - 1) }
     }
 
     var selection: Selection {
@@ -225,13 +231,19 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         change(&block)
         block.id = id
         guard !block.hasSameContent(as: before) else { return }
-        let selection = selection
+        let selection = selection, selected = selectedRange
+        let movesNumbers = block.kind != before.kind || block.indent != before.indent
         history.group(name, key: joining.map { "\(id) \($0)" }) {
+            var isSameLength = false
             rewrite {
-                textStorage.replaceCharacters(in: range, with: format.attributed([block]))
-                BlockText.renumber(textStorage)
+                let new = format.attributed([block])
+                isSameLength = new.length == range.length
+                if !movesNumbers, let number = textStorage.attribute(.number, at: range.location, effectiveRange: nil) { new.addAttribute(.number, value: number, range: NSRange(location: 0, length: new.length)) }
+                textStorage.replaceCharacters(in: range, with: new)
+                if movesNumbers { BlockText.renumber(textStorage) }
             }
-            select(selection)
+            // This can come with every movement of a pen, so nothing is looked for that hasn't moved.
+            if !isSameLength { select(selection) } else if selectedRange != selected { selectedRange = selected }
         }
         changed()
     }
@@ -386,10 +398,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The blocks on screen, with their fragments.
     func visibleBlocks() -> [(info: BlockInfo, fragment: BlockFragment, location: Int)] {
-        guard let manager = textLayoutManager, let start = manager.textViewportLayoutController.viewportRange?.location else { return [] }
+        guard let manager = textLayoutManager, let viewport = manager.textViewportLayoutController.viewportRange else { return [] }
         let bottom = bounds.maxY - textContainerInset.top + 200
         var result: [(BlockInfo, BlockFragment, Int)] = []
-        manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+        manager.enumerateTextLayoutFragments(from: viewport.location, options: []) { fragment in
+            // One that isn't laid out yet has no place, so it can't say that it's too far down.
+            if fragment.state != .layoutAvailable, fragment.rangeInElement.location.compare(viewport.endLocation) != .orderedAscending { return false }
             if let fragment = fragment as? BlockFragment, let info = fragment.info {
                 result.append((info, fragment, manager.offset(from: manager.documentRange.location, to: fragment.rangeInElement.location)))
             }
@@ -442,9 +456,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 let origin = fragment.layoutFragmentFrame.origin
                 button.bounds.size = CGSize(width: 32, height: 32)
                 button.center = CGPoint(x: min(origin.x + textContainerInset.left + line.maxX + 18, bounds.width - 16), y: origin.y + textContainerInset.top + line.midY)
-                button.setImage(UIImage(systemName: isFolded ? "chevron.right" : "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)), for: .normal)
+                let label = isFolded ? "Unfold section" : "Fold section"
+                if button.accessibilityLabel != label {
+                    button.setImage(UIImage(systemName: isFolded ? "chevron.right" : "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)), for: .normal)
+                    button.accessibilityLabel = label
+                }
                 button.tintColor = isFolded ? theme.accent : theme.faint
-                button.accessibilityLabel = isFolded ? "Unfold section" : "Fold section"
             }
         }
         for (id, entry) in embedViews where !embeds.contains(id) {
@@ -543,6 +560,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     // MARK: Focus
+
+    override var canBecomeFirstResponder: Bool { editor?.keepsFocusAway != true && super.canBecomeFirstResponder }
 
     override func becomeFirstResponder() -> Bool {
         defer { refresh() }
