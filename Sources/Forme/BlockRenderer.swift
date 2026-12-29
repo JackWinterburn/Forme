@@ -30,6 +30,7 @@ public struct BlockRenderer {
         storage.addTextLayoutManager(manager)
         let text = format.attributed(document.blocks)
         BlockText.renumber(text)
+        format.outline.read(text, readers: format.outlineReaders)
         storage.textStorage?.setAttributedString(text)
         manager.ensureLayout(for: manager.documentRange)
         var fragments: [BlockFragment] = []
@@ -58,6 +59,8 @@ public struct BlockRenderer {
         let width = manager.textContainer?.size.width ?? page.width, margin = (page.width - width) / 2
         let settings = UIGraphicsPDFRendererFormat()
         settings.documentInfo = [kCGPDFContextTitle as String: title]
+        // Only headings that something leads to are given a name.
+        let targets = Set(embedLinks().map(\.block))
         return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page), format: settings).pdfData { output in
             for slice in slices(height: page.height - margin * 2) {
                 output.beginPage()
@@ -68,6 +71,7 @@ public struct BlockRenderer {
                 context.translateBy(x: margin, y: margin - slice.lowerBound)
                 draw(slice, in: context)
                 addLinks(slice, to: output)
+                addPlaces(slice, targets, to: output)
                 context.restoreGState()
             }
         }
@@ -144,6 +148,26 @@ public struct BlockRenderer {
         }
         result.append(top..<max(end, top + 1))
         return result
+    }
+
+    /// Where embeds lead to other blocks, such as from a table of contents to its headings.
+    private func embedLinks() -> [(rect: CGRect, block: UUID)] {
+        fragments.flatMap { fragment -> [(rect: CGRect, block: UUID)] in
+            guard let info = fragment.info, !info.kind.isText else { return [] }
+            let inset = BlockTheme.inset(info.kind, indent: info.indent), width = (manager.textContainer?.size.width ?? 0) - inset
+            let top = fragment.layoutFragmentFrame.minY + fragment.textBounds.minY
+            return format.embed(info.kind).links(info.block(RichText()), width: width, theme: theme).map { ($0.rect.offsetBy(dx: inset, dy: top), $0.block) }
+        }
+    }
+
+    private func addPlaces(_ slice: Range<CGFloat>, _ targets: Set<UUID>, to output: UIGraphicsPDFRendererContext) {
+        guard !targets.isEmpty else { return }
+        let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
+        for (rect, block) in embedLinks() where slice.contains(rect.midY) { output.setDestinationWithName(block.uuidString, for: rect.applying(toPage)) }
+        for fragment in fragments {
+            guard let id = fragment.info?.id, targets.contains(id), case let top = extent(fragment).lowerBound, slice.contains(top) else { continue }
+            output.addDestination(withName: id.uuidString, at: CGPoint(x: 0, y: max(top - 8, slice.lowerBound)).applying(toPage))
+        }
     }
 
     private func addLinks(_ slice: Range<CGFloat>, to output: UIGraphicsPDFRendererContext) {

@@ -56,6 +56,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// The blocks in folded sections.
     var foldedAway: Set<UUID> = []
     var isOpening = false
+    /// A change may have made the outline wrong.
+    var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
 
     init(_ editor: BlockEditor) {
@@ -64,6 +66,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         super.init(frame: .zero, textContainer: nil)
         delegate = self
         history.restore = { [weak self] changes, selection in self?.restore(changes, selection) }
+        history.onReplace = { [weak self] in self?.replaced($0, $1, with: $2) }
         textStorage.delegate = self
         textLayoutManager?.delegate = self
         (textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = self
@@ -164,6 +167,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         history.removeAllActions()
         selectedRange = NSRange(location: 0, length: 0)
         updateHidden()
+        updateOutline()
         refresh()
     }
 
@@ -191,6 +195,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         // Steps from before refer to positions that have moved. When only sizes changed, they haven't.
         if !keepsHistory { history.removeAllActions() }
         updateHidden()
+        updateOutline()
         showCaret()
         refresh()
     }
@@ -290,6 +295,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     private func changed() {
         history.settle(selectedRange)
         updateHidden(afterEditing: true)
+        updateOutline()
         showCaret()
         refresh()
         editor?.changed()

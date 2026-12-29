@@ -8,6 +8,7 @@ public enum HTML {
     // MARK: Writing
 
     public static func write(_ blocks: [Block]) -> String {
+        let (blocks, anchors) = blocks.writingOutContents()
         var result = ""
         var open: [String] = []
         for block in blocks {
@@ -24,7 +25,9 @@ public enum HTML {
                 continue
             }
             while let tag = open.popLast() { result += "</\(tag)>" }
-            let text = inline(block.text)
+            let text = inline(block.text), start = result.endIndex
+            // Into the tag about to be written, whatever its level.
+            defer { if let anchor = anchors[block.id], let end = result[start...].firstIndex(of: ">") { result.insert(contentsOf: " id=\"\(escaped(anchor))\"", at: end) } }
             switch block.kind {
             case .heading1: result += "<h1>\(text)</h1>"
             case .heading2: result += "<h2>\(text)</h2>"
