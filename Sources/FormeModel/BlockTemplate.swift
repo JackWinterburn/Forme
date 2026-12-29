@@ -18,7 +18,7 @@ extension Block {
     public var templateBlocks: [Block] {
         get { kind == .template ? (props["blocks"]?.array ?? []).compactMap(Block.init(json:)) : [] }
         set {
-            props["blocks"] = .array(newValue.compactMap { block in
+            props["blocks"] = .array(BlockTree.flatten(newValue).compactMap { block in
                 var block = block
                 // Merging goes by the button's own.
                 block.version = Version()
@@ -41,30 +41,4 @@ extension Block {
     }
 
     private var json: JSONValue? { (try? JSONEncoder().encode(self)).flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) } }
-}
-
-extension [Block] {
-    /// The same blocks with ids of their own. Where one of them mentions another by its id, the copy mentions the copy. They
-    /// share their files, as duplicates do.
-    public func renewed() -> [Block] {
-        let ids = Dictionary(map { ($0.id.uuidString, UUID()) }) { first, _ in first }
-        return map { block in
-            var copy = block
-            copy.id = ids[block.id.uuidString] ?? UUID()
-            copy.version = Version()
-            copy.props = block.props.mapValues { $0.renaming(ids) }
-            return copy
-        }
-    }
-}
-
-private extension JSONValue {
-    func renaming(_ ids: [String: UUID]) -> JSONValue {
-        switch self {
-        case .string(let text): ids[text].map { .string($0.uuidString) } ?? self
-        case .array(let values): .array(values.map { $0.renaming(ids) })
-        case .object(let values): .object(values.mapValues { $0.renaming(ids) })
-        default: self
-        }
-    }
 }

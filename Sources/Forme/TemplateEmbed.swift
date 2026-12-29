@@ -15,8 +15,8 @@ extension BlockTextView {
     /// together, one press adds no more than what's written in it.
     func press(template id: UUID) {
         guard let button = block(id), let range = range(of: id) else { return }
-        let new = button.templateBlocks.renewed().map { block in
-            var block = block
+        let new = fitting(button.templateBlocks).map { block in
+            var block = block.renewed()
             block.indent = min(block.indent + button.indent, Block.maxIndent)
             return block
         }

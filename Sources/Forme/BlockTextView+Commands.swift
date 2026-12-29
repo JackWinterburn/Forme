@@ -32,6 +32,9 @@ extension BlockTextView {
         case .addBlock: addBlock(after: paragraphs(touching: range))
         case .fold: toggleFold()
         case .table: break
+        case .columns(let count): insertColumns(count)
+        case .putBeside: putBeside(family(of: range))
+        case .column(let command): runColumns(command)
         case .insert(let insert): if let editor { insert.action(editor) }
         case .undo: undoManager?.undo()
         case .redo: undoManager?.redo()
@@ -127,12 +130,12 @@ extension BlockTextView {
     private func moveSelection(_ step: Int) {
         let range = family(of: editable(selectedRange))
         if step < 0 {
-            guard range.location > 0 else { return }
+            guard range.location > 0 else { return moveOut(range, up: true) }
             var target = paragraph(at: range.location - 1).location
             while target > 0, foldedAway.contains(info(at: target).id) { target = paragraph(at: target - 1).location }
             move(range, to: neighbour(of: range, up: true) ?? target)
         } else {
-            guard NSMaxRange(range) < string.length else { return }
+            guard NSMaxRange(range) < string.length else { return moveOut(range, up: false) }
             // Past the whole of the next block, with whatever is beneath it.
             move(range, to: neighbour(of: range, up: false) ?? NSMaxRange(family(of: NSRange(location: NSMaxRange(range), length: 0))))
         }
@@ -160,7 +163,7 @@ extension BlockTextView {
 
     private func duplicate(_ range: NSRange) {
         edit(family(of: range), name: "Duplicate") { blocks in
-            let copies = blocks.renewed()
+            let copies = blocks.map { $0.renewed() }
             blocks += copies
             return Selection(copies[0].id, 0)
         }
@@ -201,6 +204,7 @@ extension BlockTextView {
 
     /// Puts blocks in at the caret, over whatever is selected.
     func insert(_ new: [Block]) {
+        let new = fitting(new)
         guard !new.isEmpty else { return }
         history.group("Insert") {
             if selectedRange.length > 0 { deleteSelection() }
@@ -210,12 +214,8 @@ extension BlockTextView {
 
     private func put(_ new: [Block]) {
         let caret = editable(selectedRange).location, offset = caret - paragraph(at: caret).location
-        let taken = Set(blocks.map(\.id))
-        var new = new.map { block in
-            var block = block
-            if taken.contains(block.id) { block.id = UUID() }
-            return block
-        }
+        let taken = Set(BlockTree.flatten(root.blocks).map(\.id))
+        var new = new.map { $0.renewed(where: taken.contains) }
         let end = NSMaxRange(paragraph(at: caret)), next = end < string.length ? info(at: end) : nil
         edit(paragraph(at: caret)) { blocks in
             let here = blocks[0]
@@ -379,6 +379,14 @@ extension BlockTextView {
         if slash != nil {
             commands += [key(UIKeyCommand.inputUpArrow, [], #selector(menuUp)), key(UIKeyCommand.inputDownArrow, [], #selector(menuDown))]
         }
+        commands += edgeKeys.map { edge in
+            switch edge.direction {
+            case .up: key(edge.input, [], #selector(edgeUp))
+            case .down: key(edge.input, [], #selector(edgeDown))
+            case .left: key(edge.input, [], #selector(edgeLeft))
+            case .right: key(edge.input, [], #selector(edgeRight))
+            }
+        }
         if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap(\.command.keyCommand) }
         return commands + (super.keyCommands ?? [])
     }
@@ -399,6 +407,10 @@ extension BlockTextView {
     private func indentOrPick() { if slash != nil { slash?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
     @objc private func escapePressed() { if slash != nil { closeSlash() } else { run(.selectBlock) } }
+    @objc private func edgeUp() { goPastEdge(.up) }
+    @objc private func edgeDown() { goPastEdge(.down) }
+    @objc private func edgeLeft() { goPastEdge(.left) }
+    @objc private func edgeRight() { goPastEdge(.right) }
     @objc private func menuUp() { slash?.menu.step(-1) }
     @objc private func menuDown() { slash?.menu.step(1) }
 
@@ -447,9 +459,9 @@ extension BlockTextView {
         closeSlash()
         guard let host else { return }
         layoutIfNeeded()
-        let menu = SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }
+        let menu = SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }
         slash = (start, menu)
-        host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument))
+        host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument), in: self)
         setNeedsLayout()
     }
 
@@ -483,7 +495,7 @@ extension BlockTextView {
 extension BlockTextView: UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
-        if recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
+        if !isPart, recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         return (!isFirstResponder || recognizer.modifierFlags.contains(.command)) && link(at: recognizer.location(in: self)) != nil

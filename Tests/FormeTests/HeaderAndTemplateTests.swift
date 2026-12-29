@@ -194,6 +194,30 @@ struct HeaderAndTemplateTests {
         typist.check()
     }
 
+    @Test func itWorksInColumnsAndWithColumns() throws {
+        var inside = Block.columns(2), outside = Block.columns(2)
+        inside.setContents([Block(.paragraph, "left")], of: inside.parts[0].id)
+        let button = Block.template("Two", [inside])
+        outside.setContents([button], of: outside.parts[0].id)
+        let typist = Typist([button, Block(.paragraph, "after")])
+        typist.view.press(template: button.id)
+        #expect(typist.view.blocks.map(\.kind) == [.template, .columns, .paragraph])
+        #expect(typist.view.blocks[1].contents.first?.text.plain == "left")
+        typist.check()
+
+        // In a column, what it adds goes one after another in that column.
+        let other = Typist(BlockTree.flatten([outside, Block(.paragraph, "after")]))
+        other.view.layoutIfNeeded()
+        let text = try #require(other.editor.text(holding: button.id))
+        #expect(text !== other.view)
+        text.press(template: button.id)
+        let columns = other.view.blocks[0]
+        #expect(other.view.blocks.map(\.kind) == [.columns, .paragraph])
+        #expect(columns.contents(of: columns.parts[0].id).map(\.kind).prefix(2) == [.template, .paragraph])
+        other.editor.run(.undo)
+        #expect(other.view.blocks[0].contents(of: columns.parts[0].id).map(\.kind) == [.template])
+    }
+
     @Test func itIsEditedAsAWhole() throws {
         let button = Block.template("Day", [Block(.todo, "one")]), typist = Typist([button, Block(.paragraph, "after")])
         var drafts: [TemplateDraft] = []

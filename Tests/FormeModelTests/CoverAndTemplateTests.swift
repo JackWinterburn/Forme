@@ -58,15 +58,13 @@ struct CoverAndTemplateTests {
         #expect(HTML.write([button]).contains("New day") && !HTML.write([button]).contains("Morning"))
     }
 
-    @Test func copiesHaveIdsOfTheirOwn() {
-        let first = Block(.paragraph, "a")
-        var second = Block(.paragraph, "b")
-        // As a block in a column says which columns it's in.
-        second.props["in"] = .object(["id": .string(first.id.uuidString), "part": .string("left")])
-        let copies = [first, second].renewed()
-        #expect(Set(copies.map(\.id)).isDisjoint(with: [first.id, second.id]) && copies.map(\.text.plain) == ["a", "b"])
-        #expect(copies[1].props["in"] == .object(["id": .string(copies[0].id.uuidString), "part": .string("left")]))
-        let inner = Block.template("x", [Block(.paragraph, "y")]), outer = [inner].renewed()[0]
-        #expect(outer.templateBlocks.map(\.text.plain) == ["y"])
+    @Test func columnsInATemplateAreCopiedWhole() {
+        var columns = Block.columns(2)
+        columns.setContents([Block(.paragraph, "left")], of: columns.parts[0].id)
+        columns.setContents([Block(.paragraph, "right")], of: columns.parts[1].id)
+        let button = Block.template("Two", [columns]), copy = BlockTree.nest(button.templateBlocks).map { $0.renewed() }
+        #expect(button.templateBlocks.count == 3 && copy.count == 1 && copy[0].contents.map(\.text.plain) == ["left", "right"])
+        #expect(Set(BlockTree.flatten(copy).map(\.id)).isDisjoint(with: button.templateBlocks.map(\.id)))
+        #expect(copy[0].contents.allSatisfy { $0.place?.container == copy[0].id })
     }
 }
