@@ -6,8 +6,12 @@ import UIKit
 extension BlockTextView {
     /// False when the change has been made here instead.
     func shouldType(_ text: String, in range: NSRange) -> Bool {
-        if slash != nil, text == "\n" || text == "\t" {
-            slash?.menu.pick()
+        if isPicking, text == "\n" || text == "\t" {
+            picking?.menu.pick()
+            return false
+        }
+        if text == ":", let menu = picking?.menu as? EmojiMenu, menu.isNamed {
+            menu.pickNamed()
             return false
         }
         let paragraph = paragraph(at: range.location), info = info(at: range.location)
@@ -27,10 +31,13 @@ extension BlockTextView {
         if info.kind == .code { return typeCode(text, range) }
         if range.length == 0 {
             if text == " ", startMarkdown(range.location, paragraph, info) { return false }
-            if text == "-" || text == "`", finishLine(text, range.location, paragraph) { return false }
+            if text == "-" || text == "`" || text == "$", finishLine(text, range.location, paragraph) { return false }
             if insertTyped(text, range.location, paragraph) { return false }
+            if text == "$", closeEquation(range.location, paragraph) { return false }
             if text.count == 1, closeMarkdown(text, range.location, paragraph) { return false }
-            if text == "/", range.location == paragraph.location || isSpace(range.location - 1) { slashTyped = range.location }
+            // An address has a letter before its @, and a time or a sentence something before its colon.
+            let before = range.location > paragraph.location ? string.substring(with: NSRange(location: range.location - 1, length: 1)) : " "
+            if ["/", "@", ":"].contains(text), isSpace(range.location - 1) || before == " " || (text != "/" && "([{\"“‘'".contains(before)) { triggerTyped = (range.location, text) }
         }
         return true
     }
@@ -60,6 +67,8 @@ extension BlockTextView {
 
     /// Deletes a range that takes in the end of a block, and joins what is left on either side.
     func join(_ range: NSRange, inserting new: RichText) {
+        // The end of a folded toggle's words is the end of all that's in it, unless only its start is being joined to what's above.
+        let range = range.length > 1 && string.substring(with: range).contains("\n") ? takingFolded(range) : range
         let whole = paragraphs(touching: NSRange(location: range.location, length: range.length + 1))
         let start = range.location - whole.location, tail = NSMaxRange(range) - paragraph(at: NSMaxRange(range)).location
         edit(whole) { blocks in
@@ -95,19 +104,39 @@ extension BlockTextView {
     }
 
     override func deleteBackward() {
+        takeFocus()
         let range = editable(selectedRange), paragraph = paragraph(at: range.location)
         let info = info(at: range.location)
+        if range.length == 0, markedTextRange == nil, let date = date(endingAt: range.location) {
+            // Part of a date isn't one, so it goes as a whole.
+            let offset = date.location - paragraph.location
+            return edit(date) { blocks in
+                blocks[0].text = blocks[0].text.replacing(offset..<(offset + date.length), with: RichText())
+                return Selection(blocks[0].id, offset)
+            }
+        }
+        loosenDates(cutBy: range)
         if range.length > 0 {
             if string.substring(with: range).contains("\n") { return join(range, inserting: RichText()) }
             return info.kind.isText ? super.deleteBackward() : removeEmbed(range)
         }
-        guard range.location == paragraph.location || !info.kind.isText, markedTextRange == nil else { return super.deleteBackward() }
+        guard range.location == paragraph.location || !info.kind.isText, markedTextRange == nil else {
+            return info.kind.isText && markedTextRange == nil && deleteEquation(before: range.location) ? () : super.deleteBackward()
+        }
         // Just after an image, delete selects it, so nothing big goes by accident.
         if range.location > paragraph.location { return selectedRange = NSRange(location: paragraph.location, length: 1) }
         if info.kind.isText, info.indent > 0 { return run(.outdent) }
         if info.kind.isText, info.kind != .paragraph { return run(.turnInto(.paragraph)) }
-        guard paragraph.location > 0 else { return }
+        guard paragraph.location > 0 else { return deleteEmptyPart() }
         let before = self.info(at: paragraph.location - 1)
+        if before.kind.isContainer {
+            // Into the last of its words, not over the lot of them.
+            if info.kind.isText, paragraph.length == 1 {
+                edit(NSUnionRange(self.paragraph(at: paragraph.location - 1), paragraph)) { $0.removeLast(); return Selection($0[0].id, 1) }
+            }
+            DispatchQueue.main.async { [weak self] in (self?.embedViews[before.id]?.view as? PartsView)?.focus(atEnd: true) }
+            return
+        }
         if !before.kind.isText {
             // Here too the first press only selects it.
             if info.kind.isText, paragraph.length == 1 {
@@ -124,6 +153,7 @@ extension BlockTextView {
     private func returnPressed(_ range: NSRange) {
         if range.length > 0 { join(range, inserting: RichText()) }
         let caret = editable(selectedRange).location, paragraph = paragraph(at: caret), offset = caret - paragraph.location
+        if nameLanguage(caret) || returnInToggle(caret) { return }
         edit(paragraph) { blocks in
             var block = blocks[0]
             guard block.kind.isText else {
@@ -131,7 +161,7 @@ extension BlockTextView {
                 blocks = offset == 0 ? [new, block] : [block, new]
                 return Selection(new.id, 0)
             }
-            if block.text.isEmpty, block.kind != .paragraph || block.indent > 0 {
+            if block.text.isEmpty, block.kind != .paragraph || block.indent > 0 || !block.colorProps.isEmpty {
                 // An empty item steps out of its list.
                 if block.indent > 0 { block.indent -= 1 } else { block.kind = .paragraph; block.props = [:] }
                 blocks = [block]
@@ -150,14 +180,14 @@ extension BlockTextView {
                 blocks = [block]
                 return Selection(block.id, offset + 1)
             }
-            var next = Block(block.kind, block.text.suffix(from: offset), indent: block.indent)
+            var next = Block(block.kind, block.text.suffix(from: offset), indent: block.indent, props: block.colorProps)
             if offset == 0, !block.text.isEmpty {
                 // Return before the words pushes them down, and they stay the block they were.
-                next = Block(block.kind.isHeading ? .paragraph : block.kind, indent: block.indent)
+                next = Block(block.kind.isHeading ? .paragraph : block.kind, indent: block.indent, props: block.colorProps)
                 blocks = [next, block]
                 return Selection(block.id, 0)
             }
-            if block.kind.isHeading, next.text.isEmpty { next.kind = .paragraph }
+            if block.kind.isHeading, next.text.isEmpty { next = Block(id: next.id, indent: block.indent) }
             block.text = block.text.prefix(offset)
             blocks = [block, next]
             return Selection(next.id, 0)
@@ -206,17 +236,19 @@ extension BlockTextView {
         case "#": kind = .heading1
         case "##": kind = .heading2
         case "###": kind = .heading3
+        case "####": kind = .heading4
         case "-", "*", "+", "•": kind = .bullet
         case "[]", "[ ]": kind = .todo
         case "[x]", "[X]": (kind, props) = (.todo, ["done": .bool(true)])
         case ">": kind = .quote
+        case ">>": kind = .toggle
         case _ where typed.wholeMatch(of: /\d{1,3}[.)]/) != nil: kind = .numbered
         default: return false
         }
-        guard kind != info.kind, info.kind == .paragraph || info.kind.isList else { return false }
+        guard kind != info.kind, info.kind == .paragraph || info.kind.isList || info.kind == .toggle else { return false }
         edit(paragraph) { blocks in
             blocks[0].kind = kind
-            blocks[0].props = props
+            blocks[0].props = props.merging(blocks[0].colorProps) { $1 }
             blocks[0].text = blocks[0].text.suffix(from: (typed as NSString).length)
             return Selection(blocks[0].id, 0)
         }
@@ -229,11 +261,16 @@ extension BlockTextView {
         guard caret == NSMaxRange(paragraph) - 1 else { return false }
         // The keyboard turns two dashes into one long one.
         if character == "-", ["--", "—", "–"].contains(typed) {
+            let least = leastIndent(at: caret)
             edit(paragraph) { blocks in
                 let next = Block(indent: blocks[0].indent)
-                blocks = [Block(id: blocks[0].id, .divider), next]
+                blocks = [Block(id: blocks[0].id, .divider, indent: least), next]
                 return Selection(next.id, 0)
             }
+            return true
+        }
+        if character == "$", typed == "$" {
+            startEquation(paragraph)
             return true
         }
         if character == "`", typed == "``" {
@@ -242,9 +279,18 @@ extension BlockTextView {
                 blocks[0].text = RichText()
                 return Selection(blocks[0].id, 0)
             }
+            fenced = self.info(at: selectedRange.location).id
             return true
         }
         return false
+    }
+
+    /// Whether a mark is one of a formula's own, finished or still being typed. `\hat{x}_i + \hat{y}_j` has nothing in italics.
+    private func isInEquation(_ location: Int, _ line: NSString, _ offset: Int) -> Bool {
+        if (textStorage.attribute(.styles, at: location, effectiveRange: nil) as? Set<TextStyle>)?.contains(.equation) == true { return true }
+        let open = line.range(of: "$", options: .backwards, range: NSRange(location: 0, length: offset)).location
+        guard open != NSNotFound, (textStorage.attribute(.styles, at: location - offset + open, effectiveRange: nil) as? Set<TextStyle>)?.contains(.equation) != true else { return false }
+        return line.substring(from: open).contains { "\\^{}".contains($0) }
     }
 
     private static let closers: [(mark: String, style: TextStyle)] = [
@@ -266,9 +312,9 @@ extension BlockTextView {
             let before = open.location > 0 ? line.substring(with: NSRange(location: open.location - 1, length: 1)) : " "
             guard words.first?.isWhitespace == false, words.last?.isWhitespace == false, !words.contains(BlockText.lineBreak),
                   before != String(mark.first!), !words.hasPrefix(String(mark.first!)), !words.hasSuffix(String(mark.first!)),
-                  before.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { continue }
+                  before.first.map({ !$0.isLetter && !$0.isNumber }) ?? true, !isInEquation(paragraph.location + open.location, line, open.location) else { continue }
             edit(paragraph) { blocks in
-                let styled = blocks[0].text.slice(NSMaxRange(open)..<end).changing(0..<(end - NSMaxRange(open))) { $0.styles.insert(style) }
+                let styled = blocks[0].text.slice(NSMaxRange(open)..<end).changing(0..<(end - NSMaxRange(open))) { $0.styles.put(style) }
                 blocks[0].text = blocks[0].text.replacing(open.location..<line.length, with: styled)
                 return Selection(blocks[0].id, open.location + styled.length)
             }

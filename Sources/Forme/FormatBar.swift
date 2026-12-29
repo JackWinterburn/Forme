@@ -39,23 +39,17 @@ public struct FormatBar: View {
             }
             .accessibilityLabel("Turn into")
             .disabled(editor.state.kind?.isText == false)
-            if editor.state.isInTable {
-                Menu {
-                    ForEach([[TableCommand.addRowAbove, .addRowBelow], [.addColumnBefore, .addColumnAfter], [.header], [.deleteRow, .deleteColumn]], id: \.self) { group in
-                        Section {
-                            ForEach(group, id: \.self) { command in
-                                Button(command.title, systemImage: command.symbol, role: group.contains(.deleteRow) ? .destructive : nil) { editor.run(.table(command)) }
-                            }
-                        }
-                    }
-                } label: {
+            if let table = editor.state.table {
+                Menu { TableMenuItems(groups: TableCommand.menu(table)) { editor.run(.table($0)) } } label: {
                     Image(systemName: "tablecells").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(.circle)
                 }
                 .accessibilityLabel("Table")
             }
             separator
             ForEach([TextStyle.bold, .italic, .underline, .strikethrough, .highlight, .code], id: \.self) { button(.style($0), isOn: editor.state.styles.contains($0)) }
+            ColorButton(editor: editor)
             button(.link, isOn: editor.state.isLink)
+            button(.inlineEquation).disabled(editor.state.isInTable || editor.state.kind == .code)
             separator
             button(.outdent).disabled(!editor.state.canOutdent)
             button(.indent).disabled(!editor.state.canIndent)

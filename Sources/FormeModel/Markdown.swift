@@ -4,15 +4,28 @@ import Foundation
 public enum Markdown {
     // MARK: Writing
 
-    /// `image` gives the address to write for an image's source.
+    /// `image` gives the address to write for the source of an image or an attached file. A file without one is only named.
     public static func write(_ blocks: [Block], image: (String) -> String = { $0 }) -> String {
-        var result = ""
+        var whole = ""
         var previous: Block?
         var numbers: [Int: Int] = [:]
-        for block in blocks {
+        /// How far in the toggle is that what follows belongs to.
+        var toggle: Int?
+        func inToggle(_ text: String, _ indent: Int) -> String { text.components(separatedBy: "\n").map { $0.isEmpty ? "" : String(repeating: "    ", count: indent) + $0 }.joined(separator: "\n") }
+        for block in BlockTree.nest(blocks.writingOutContents().blocks) {
+            if let indent = toggle, block.indent <= indent { toggle = nil }
+            if block.kind.isContainer {
+                // One part after another, each with lists of its own.
+                let parts = (block.kind == .tabs ? [block.writtenOut] : block.parts.map { block.contents(of: $0.id) }).map { write($0, image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                guard !parts.isEmpty else { continue }
+                whole += (previous == nil ? "" : "\n\n") + (toggle == nil ? parts : inToggle(parts, block.indent))
+                (previous, numbers) = (Block(), [:])
+                continue
+            }
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
-            if let previous { result += previous.kind.isList && block.kind.isList ? "\n" : "\n\n" }
-            let pad = block.kind.isList ? String(repeating: "    ", count: block.indent) : ""
+            if let previous { whole += previous.kind.isItem && block.kind.isItem ? "\n" : "\n\n" }
+            let pad = block.kind.isItem ? String(repeating: "    ", count: block.indent) : ""
+            var result = ""
             let text = inline(block.text)
             func lines(_ prefix: String) -> String { text.components(separatedBy: "\n").map { prefix + $0 }.joined(separator: "\n") }
             let hung = text.replacingOccurrences(of: "\n", with: "\\\n" + pad + "    ")
@@ -20,7 +33,11 @@ public enum Markdown {
             case .heading1: result += "# " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading2: result += "## " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading3: result += "### " + text.replacingOccurrences(of: "\n", with: " ")
+            case .heading4: result += "#### " + text.replacingOccurrences(of: "\n", with: " ")
             case .bullet: result += pad + "- " + hung
+            case .toggle:
+                result += pad + "- " + hung
+                if toggle == nil { toggle = block.indent }
             case .todo: result += pad + (block.isDone ? "- [x] " : "- [ ] ") + hung
             case .numbered:
                 numbers[block.indent, default: 0] += 1
@@ -30,21 +47,40 @@ public enum Markdown {
             case .code:
                 let code = block.text.plain
                 let fence = code.contains("```") ? "````" : "```"
-                result += fence + "\n" + code + "\n" + fence
+                result += fence + (block.language ?? "") + "\n" + code + "\n" + fence
             case .divider: result += "---"
-            case .image: result += "![\(block.text.plain)](\(image(block.source ?? "")))"
+            case .equation: result += "$$\n" + block.text.plain.split(whereSeparator: \.isNewline).joined(separator: "\n") + "\n$$"
+            case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
             case .table: result += table(BlockTable(block))
+            case .bookmark:
+                let about = block.bookmark?.description ?? ""
+                result += inline(block.link(to: linkable(block.bookmark?.address ?? ""))) + (about.isEmpty ? "" : "\\\n" + escaped(about))
+            case .file: result += inline(block.link(to: linkable(image(block.source ?? ""))))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
+            // Anything else in a toggle has to line up with its words, or it isn't part of it.
+            if toggle != nil, !block.kind.isItem { result = inToggle(result, block.indent) }
+            whole += result
             previous = block
         }
-        return result
+        return whole
+    }
+
+    /// An address without what would end a link early.
+    private static func linkable(_ address: String) -> String {
+        [(" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E")].reduce(address) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
+    /// A caption goes where Markdown has an image's title, so it comes back as one.
+    private static func title(_ caption: RichText?) -> String {
+        guard let caption, !caption.isEmpty else { return "" }
+        return " \"\(inline(caption).replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "\\\""))\""
     }
 
     /// The first row has to be the header, whether or not it looks like one.
     private static func table(_ table: BlockTable) -> String {
         func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
-        var lines = table.rows.map { row($0.map { inline($0).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }) }
+        var lines = table.rows.map { row($0.map { inline(InlineEquation.withoutBars($0)).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }) }
         lines.insert(row(Array(repeating: "---", count: table.columnCount)), at: 1)
         return lines.joined(separator: "\n")
     }
@@ -74,7 +110,7 @@ public enum Markdown {
 
     /// Plain words that would be read back as a heading or a list.
     private static func startsLikeMarkup(_ text: String) -> Bool {
-        text.firstMatch(of: /^(#{1,6} |[-+] |>|---$)/) != nil
+        text.firstMatch(of: /^(#{1,6} |[-+] |>|---$|\$\$)/) != nil
     }
 
     private static func delimiters(_ style: TextStyle) -> (String, String) {
@@ -89,16 +125,18 @@ public enum Markdown {
     }
 
     /// Each line is written on its own, because styles can't cross a line break in Markdown.
-    static func inline(_ text: RichText) -> String { text.lines.map(line).joined(separator: "\n") }
+    /// It has no colours, so they're left out.
+    static func inline(_ text: RichText) -> String { text.withoutColors.lines.map(line).joined(separator: "\n") }
 
     private static func line(_ text: RichText) -> String {
         var result = ""
         var open: [TextStyle] = []
         var link: String?
+        let hasFormulas = text.runs.contains { $0.equations != nil }, escapesDollars = hasFormulas || InlineEquation.isAny(in: Array(text.plain))
         func close(until keep: (TextStyle) -> Bool) {
             while let index = open.firstIndex(where: { !keep($0) }), index < open.count { result += delimiters(open.removeLast()).1 }
         }
-        for run in text.runs {
+        for (index, run) in text.runs.enumerated() {
             // Markers have to touch the words, so spaces at the edges go outside them.
             let body = run.text
             let lead = String(body.prefix(while: \.isWhitespace))
@@ -123,11 +161,14 @@ public enum Markdown {
                 result += delimiters(style).0
                 open.append(style)
             }
-            if run.styles.contains(.code) {
+            if let sources = run.equations {
+                let next = index + 1 < text.runs.count ? text.runs[index + 1].text.first : nil
+                for (place, source) in sources.enumerated() { result += InlineEquation.markdown(source, before: result.last, after: place + 1 < sources.count ? "$" : next) }
+            } else if run.styles.contains(.code) {
                 let fence = words.contains("`") ? "``" : "`"
                 result += fence + words + fence
             } else {
-                result += escaped(words)
+                result += escapesDollars ? escaped(words).replacingOccurrences(of: "$", with: "\\$") : escaped(words)
             }
             // The next run opens what it needs again.
             if !tail.isEmpty {
@@ -172,14 +213,22 @@ public enum Markdown {
             guard !trimmed.isEmpty else { continue }
 
             if let fence = trimmed.prefixMatch(of: /(`{3,}|~{3,})[^`]*$/) {
-                let marker = String(fence.1)
+                let marker = String(fence.1), indent = line.prefix(while: \.isWhitespace).count
                 var code: [String] = []
                 index += 1
                 while index < lines.count, !(lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(marker)) {
-                    code.append(lines[index])
+                    // Within a list, it's as far in as the list.
+                    code.append(String(lines[index].dropFirst(min(indent, lines[index].prefix(while: \.isWhitespace).count))))
                     index += 1
                 }
-                blocks.append(Block(.code, RichText(code.joined(separator: "\n"))))
+                var block = Block(.code, RichText(code.joined(separator: "\n")))
+                block.language = String(trimmed.dropFirst(marker.count))
+                blocks.append(block)
+                levels = []
+                continue
+            }
+            if let source = equation(trimmed, lines, &index) {
+                blocks.append(.equation(source))
                 levels = []
                 continue
             }
@@ -189,7 +238,7 @@ public enum Markdown {
                 continue
             }
             if let heading = trimmed.wholeMatch(of: /(#{1,6})\s+(.*?)(\s+#+)?/) {
-                let kind: BlockKind = heading.1.count == 1 ? .heading1 : heading.1.count == 2 ? .heading2 : .heading3
+                let kind = [BlockKind.heading1, .heading2, .heading3, .heading4][min(heading.1.count, 4) - 1]
                 blocks.append(Block(kind, parse(String(heading.2))))
                 levels = []
                 continue
@@ -209,8 +258,10 @@ public enum Markdown {
                 levels = []
                 continue
             }
-            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/) {
-                blocks.append(Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))]))
+            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"((?:[^"\\]|\\.)*)")?\)/) {
+                var block = Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))])
+                if let title = image.3, !title.isEmpty { block.caption = parse(String(title)) }
+                blocks.append(block)
                 levels = []
                 continue
             }
@@ -242,6 +293,32 @@ public enum Markdown {
             blocks.append(Block(.paragraph, continued(trimmed, lines, &index)))
         }
         return blocks
+    }
+
+    /// A formula on lines of its own, between $$ and $$ or \[ and \]. Without the second it's only words.
+    private static func equation(_ first: String, _ lines: [String], _ index: inout Int) -> String? {
+        if first.hasPrefix("$$") {
+            let rest = first.dropFirst(2)
+            if rest.first == "$" { return nil }
+            if let end = rest.range(of: "$$") {
+                let source = rest[..<end.lowerBound].trimmingCharacters(in: .whitespaces)
+                return end.upperBound == rest.endIndex && !source.isEmpty ? source : nil
+            }
+        } else if first != "\\[" { return nil }
+        let close = first.hasPrefix("$$") ? "$$" : "\\]"
+        var parts = [String(first.dropFirst(2))]
+        for next in lines.indices.dropFirst(index + 1).prefix(400) {
+            let line = lines[next].trimmingCharacters(in: .whitespaces)
+            // A blank line inside \[ means it was a bracket that had been escaped.
+            if line.isEmpty, close != "$$" { return nil }
+            guard line.hasSuffix(close) else { parts.append(line); continue }
+            parts.append(String(line.dropLast(2)))
+            let source = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n")
+            guard !source.contains("$$") else { return nil }
+            index = next
+            return source
+        }
+        return nil
     }
 
     /// A backslash at the end of a line carries the block on to the next.
@@ -285,6 +362,12 @@ public enum Markdown {
         var index = 0
         scan: while index < text.count {
             let character = text[index]
+            if character == "$" || character == "\\", !styles.contains(.equation), let formula = InlineEquation.found(in: text, at: index) {
+                flush()
+                result.append(.equation(formula.source, styles, link: link))
+                index = formula.end
+                continue
+            }
             if character == "\\", index + 1 < text.count, text[index + 1].isASCII, text[index + 1].isPunctuation || text[index + 1].isSymbol {
                 plain.append(text[index + 1])
                 index += 2
@@ -338,6 +421,7 @@ public enum Markdown {
     private static func closing(_ marker: [Character], in text: [Character], from start: Int) -> Int? {
         var index = start
         while index + marker.count <= text.count {
+            if text[index] == "$" || text[index] == "\\", let formula = InlineEquation.found(in: text, at: index) { index = formula.end; continue }
             if text[index] == "\\" { index += 2; continue }
             if text[index] == "`", let end = find(["`"], in: text, from: index + 1) { index = end + 1; continue }
             guard text[index...].starts(with: marker) else { index += 1; continue }
@@ -354,6 +438,10 @@ public enum Markdown {
         }
         return nil
     }
+}
+
+private extension BlockKind {
+    var isItem: Bool { isList || self == .toggle }
 }
 
 private extension Character {

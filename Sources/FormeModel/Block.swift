@@ -11,23 +11,28 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let heading1 = BlockKind("heading1")
     public static let heading2 = BlockKind("heading2")
     public static let heading3 = BlockKind("heading3")
+    public static let heading4 = BlockKind("heading4")
     public static let bullet = BlockKind("bullet")
     public static let numbered = BlockKind("numbered")
     public static let todo = BlockKind("todo")
+    /// Hides or shows what's indented beneath it.
+    public static let toggle = BlockKind("toggle")
     public static let quote = BlockKind("quote")
     public static let callout = BlockKind("callout")
     public static let code = BlockKind("code")
     public static let divider = BlockKind("divider")
     public static let image = BlockKind("image")
     public static let table = BlockKind("table")
+    /// Blocks side by side. See `BlockTree`.
+    public static let columns = BlockKind("columns")
 
     /// Kinds made of words. Everything else is an embed: one object in the text, drawn by its own view.
-    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .bullet, .numbered, .todo, .quote, .callout, .code]
+    public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .toggle, .quote, .callout, .code]
 
     public var isText: Bool { Self.textKinds.contains(self) }
     public var isHeading: Bool { headingLevel != nil }
     /// 1 for the biggest.
-    public var headingLevel: Int? { self == .heading1 ? 1 : self == .heading2 ? 2 : self == .heading3 ? 3 : nil }
+    public var headingLevel: Int? { self == .heading1 ? 1 : self == .heading2 ? 2 : self == .heading3 ? 3 : self == .heading4 ? 4 : nil }
     public var isList: Bool { self == .bullet || self == .numbered || self == .todo }
     /// Boxes that hold several lines, where Return starts a line instead of a block.
     public var holdsLines: Bool { self == .quote || self == .callout || self == .code }
@@ -54,20 +59,29 @@ public struct Block: Identifiable, Hashable, Sendable {
     public var props: [String: JSONValue]
     /// Who has changed this block, and how often. Kept by `BlockDocument.update`.
     public var version: Version
+    /// The blocks in this one's parts, while it's being edited or drawn. In a document they follow it in the list instead, so
+    /// this isn't saved. See `BlockTree`.
+    public internal(set) var contents: [Block] {
+        get { held?.blocks ?? [] }
+        set { held = newValue.isEmpty ? nil : HeldBlocks(newValue) }
+    }
+    var held: HeldBlocks?
 
     public init(id: UUID = UUID(), _ kind: BlockKind = .paragraph, _ text: RichText = RichText(), indent: Int = 0,
-                props: [String: JSONValue] = [:], version: Version = Version()) {
+                props: [String: JSONValue] = [:], version: Version = Version(), contents: [Block] = []) {
         self.id = id
         self.kind = kind
         self.text = text
         self.indent = indent
         self.props = props
         self.version = version
+        self.contents = contents
     }
 
     /// Everything but the version.
     public func hasSameContent(as other: Block) -> Bool {
         kind == other.kind && text == other.text && indent == other.indent && props == other.props
+            && (held === other.held || (contents.count == other.contents.count && zip(contents, other.contents).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }))
     }
 
     public var isDone: Bool {

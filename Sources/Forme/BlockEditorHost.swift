@@ -59,18 +59,22 @@ final class BlockHandle: UIView, UIPointerInteractionDelegate {
 /// The text, with the handle for moving blocks and the slash menu over it.
 final class BlockEditorHost: UIView {
     let text: BlockTextView
-    private let overlay = BlockOverlay()
+    let overlay = BlockOverlay()
     let handle: BlockHandle
-    private let dropLine = UIView()
-    private var visible: [(info: BlockInfo, fragment: BlockFragment, location: Int)] = []
-    private var hovered: UUID?
+    let dropLine = UIView()
+    var hovered: UUID?
     private var handled: UUID?
     /// Room kept for bars and the top of the screen. The bottom's own is added here, as it goes when the keyboard comes up.
     var insets = UIEdgeInsets.zero { didSet { if insets != oldValue { inset() } } }
-    private weak var menu: SlashMenu?
+    private weak var menu: PickMenu?
     private var menuAnchor = CGRect.zero
-    private var drag: (range: NSRange, target: Int?, ghost: UIView, offset: CGFloat)?
-    private var autoscroll: CADisplayLink?
+    /// The text the menu was opened in.
+    private weak var menuText: BlockTextView?
+    var drag: BlockDrag?
+    var autoscroll: CADisplayLink?
+    /// The tab a drag has stopped over, which opens after a moment.
+    var hoveredTab: (part: String, work: DispatchWorkItem)?
+    let rail: ContentsRail
 
     private func inset() {
         var all = insets
@@ -88,6 +92,7 @@ final class BlockEditorHost: UIView {
     init(_ text: BlockTextView) {
         self.text = text
         handle = BlockHandle(text.theme.faint)
+        rail = ContentsRail(text)
         super.init(frame: .zero)
         backgroundColor = text.theme.background
         text.removeFromSuperview()
@@ -98,6 +103,9 @@ final class BlockEditorHost: UIView {
             addSubview(view)
         }
         overlay.onLayout = { [weak self] in self?.placeMenu() }
+
+        overlay.addSubview(rail)
+        addGestureRecognizer(rail.outsideTap)
 
         handle.isHidden = true
         handle.onPress = { [weak self] in self?.openOptions() }
@@ -117,33 +125,52 @@ final class BlockEditorHost: UIView {
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
+    func restyle() {
+        backgroundColor = text.theme.background
+        dropLine.backgroundColor = text.theme.accent
+        rail.restyle()
+    }
+
     // MARK: Handle
 
     /// Opens the options. Kept apart from the handle, which has to tell a tap from a drag.
     private let menuButton = UIButton(type: .custom)
 
-    func layoutOverlay(_ visible: [(info: BlockInfo, fragment: BlockFragment, location: Int)]) {
-        self.visible = visible
+    func layoutOverlay() {
         placeHandle()
+        rail.follow(text.onScreen)
         if drag != nil { updateDrag() }
     }
+
+    /// The text and the parts of containers that are on screen.
+    var texts: [BlockTextView] { [text] + text.partTexts.filter { $0.container?.isHidden == false } }
+
+    /// Where a block is on screen, if it is.
+    func shown(_ id: UUID) -> (text: BlockTextView, block: BlockFragment, info: BlockInfo)? {
+        for text in texts { if let block = text.onScreen.first(where: { $0.info.id == id }) { return (text, block.fragment, block.info) } }
+        return nil
+    }
+
+    func frame(of fragment: BlockFragment, in text: BlockTextView) -> CGRect { text.convert(text.frame(of: fragment), to: overlay) }
 
     func scrolled() {
         placeMenu()
         placeHandle()
+        rail.scrolled()
     }
 
     /// Beside the block under the pointer, or else the one with the caret.
-    private func placeHandle() {
+    func placeHandle() {
         // Pressing the mouse ends hovering, and the handle mustn't leave from under it.
         guard drag == nil, !handle.isPressed else { return }
-        let id = hovered ?? (text.isFirstResponder ? text.info(at: text.selectedRange.location).id : nil)
+        let writing = text.editor?.text ?? text
+        let id = hovered ?? (writing.isFirstResponder ? writing.info(at: writing.selectedRange.location).id : nil)
         handled = id
-        guard let block = visible.first(where: { $0.info.id == id }) else { return handle.isHidden = true }
-        let frame = text.convert(text.frame(of: block.fragment), to: overlay)
-        let line = block.info.kind.isText ? block.fragment.writtenLines.first?.typographicBounds.height ?? 24 : min(frame.height, 32)
+        guard let id, let (text, block, info) = shown(id) else { return handle.isHidden = true }
+        let frame = frame(of: block, in: text)
+        let line = info.kind.isText ? block.writtenLines.first?.typographicBounds.height ?? 24 : min(frame.height, 32)
         handle.isHidden = false
-        let left = text.textContainerInset.left + CGFloat(block.info.indent) * BlockTheme.indentStep
+        let left = text.convert(CGPoint(x: text.textContainerInset.left + CGFloat(info.indent) * BlockTheme.indentStep, y: 0), to: overlay).x
         handle.center = CGPoint(x: max(left - 18, 16), y: frame.minY + line / 2)
         menuButton.frame = handle.frame
     }
@@ -152,140 +179,111 @@ final class BlockEditorHost: UIView {
         switch hover.state {
         case .began, .changed:
             let point = hover.location(in: overlay)
+            text.header.pointer(at: hover.location(in: text))
             if !handle.isHidden, handle.frame.insetBy(dx: -6, dy: -4).contains(point) { return }
-            hovered = block(at: point)?.info.id
-        default: hovered = nil
+            hovered = block(at: point)
+        default:
+            hovered = nil
+            text.header.pointer(at: nil)
         }
         placeHandle()
     }
 
-    private func block(at point: CGPoint) -> (info: BlockInfo, fragment: BlockFragment, location: Int)? {
-        visible.min { abs(distance($0.fragment, point.y)) < abs(distance($1.fragment, point.y)) }.flatMap { abs(distance($0.fragment, point.y)) < 12 ? $0 : nil }
+    private func block(at point: CGPoint) -> UUID? {
+        guard let block = nearest(point.y, in: text) else { return nil }
+        guard let parts = text.embedViews[block.info.id]?.view as? PartsView, !parts.isHidden else { return block.info.id }
+        // The margin belongs to the first of them. Between two is where they're resized.
+        let inner = parts.convert(point, from: overlay)
+        let part = parts.shownTexts.first { $0.frame.insetBy(dx: 0, dy: -8).contains(CGPoint(x: max(inner.x, 0), y: inner.y)) }
+        return part.flatMap { nearest(point.y, in: $0)?.info.id } ?? (parts.isEdge(inner) ? block.info.id : nil)
+    }
+
+    private func nearest(_ y: CGFloat, in text: BlockTextView) -> (info: BlockInfo, fragment: BlockFragment, location: Int)? {
+        text.onScreen.map { ($0, abs(distance($0.fragment, y, in: text))) }.min { $0.1 < $1.1 }.flatMap { $0.1 < 12 ? $0.0 : nil }
     }
 
     /// How far a point is above or below a block. Nothing within it.
-    private func distance(_ fragment: BlockFragment, _ y: CGFloat) -> CGFloat {
-        let frame = text.convert(text.frame(of: fragment), to: overlay)
+    private func distance(_ fragment: BlockFragment, _ y: CGFloat, in text: BlockTextView) -> CGFloat {
+        let frame = frame(of: fragment, in: text)
         return y < frame.minY ? y - frame.minY : y > frame.maxY ? y - frame.maxY : 0
     }
 
-    /// The blocks the handle acts on: all of those selected if it's beside one of them.
-    private var handledRange: NSRange? {
-        guard let handled, let range = text.range(of: handled) else { return nil }
+    /// The blocks the handle acts on, and the text they're in: all of those selected if it's beside one of them.
+    var handledBlocks: (text: BlockTextView, range: NSRange)? {
+        guard let handled, let text = shown(handled)?.text, let range = text.range(of: handled) else { return nil }
         let selected = text.paragraphs(touching: text.editable(text.selectedRange))
-        return text.family(of: text.selectedRange.length > 0 && NSIntersectionRange(range, selected).length > 0 ? selected : range)
+        return (text, text.family(of: text.selectedRange.length > 0 && NSIntersectionRange(range, selected).length > 0 ? selected : range))
     }
 
     @objc private func openOptions() {
-        guard let handled, let range = text.range(of: handled) else { return }
+        guard let handled, let (text, whole) = handledBlocks, let range = text.range(of: handled) else { return }
         // Choosing something acts on the selection, so put it here first.
-        if let whole = handledRange, NSIntersectionRange(whole, text.selectedRange).length == 0, !NSLocationInRange(text.selectedRange.location, range) {
+        if text.editor?.text !== text { if text.editor?.text.isFirstResponder == true { _ = text.becomeFirstResponder() } else { text.takeFocus() } }
+        if NSIntersectionRange(whole, text.selectedRange).length == 0, !NSLocationInRange(text.selectedRange.location, range) {
             text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         }
-        func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
-            var on = false
-            if case .turnInto(let kind) = command { on = text.editor?.state.kind == kind }
-            return UIAction(title: command.title, image: command.image, attributes: attributes, state: on ? .on : .off) { [weak self] _ in
-                self?.text.run(command)
-            }
-        }
-        let info = text.info(at: range.location), isText = info.kind.isText
-        let fold = text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
-            UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak self] _ in self?.text.toggleFold(handled) },
-        ])] : []
-        let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
-        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + fold + [
-            UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
-            UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
-        ])
+        menuButton.menu = options(handled, whole, in: text)
         menuButton.performPrimaryAction()
     }
 
-    // MARK: Dragging
-
-    @objc func dragged(_ pan: UIPanGestureRecognizer) {
-        switch pan.state {
-        case .began:
-            guard let range = handledRange else { return }
-            text.closeSlash()
-            let ghost = snapshot(range)
-            let y = pan.location(in: overlay).y
-            overlay.addSubview(ghost)
-            drag = (range, nil, ghost, ghost.frame.minY - y)
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            let link = CADisplayLink(target: self, selector: #selector(scrollWhileDragging))
-            link.add(to: .main, forMode: .common)
-            autoscroll = link
-            updateDrag(pan.location(in: overlay).y)
-        case .changed: updateDrag(pan.location(in: overlay).y)
-        case .ended, .cancelled, .failed:
-            autoscroll?.invalidate()
-            autoscroll = nil
-            guard let drag else { return }
-            self.drag = nil
-            dropLine.isHidden = true
-            UIView.animate(withDuration: 0.15) { drag.ghost.alpha = 0 } completion: { _ in drag.ghost.removeFromSuperview() }
-            if pan.state == .ended, let target = drag.target { text.move(drag.range, to: target) }
-            hovered = nil
-            placeHandle()
-        default: break
+    /// - Parameter whole: All the blocks they'd act on, in the text that has them.
+    func options(_ handled: UUID, _ whole: NSRange, in text: BlockTextView) -> UIMenu {
+        let range = text.range(of: handled) ?? whole
+        func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
+            var on = false
+            if case .turnInto(let kind) = command { on = text.editor?.state.kind == kind }
+            return UIAction(title: command.title, image: command.image, attributes: attributes, state: on ? .on : .off) { [weak text] _ in
+                text?.run(command)
+            }
         }
+        let info = text.info(at: range.location), isText = info.kind.isText
+        let isToggle = info.kind == .toggle, isFolded = text.folded.contains(handled)
+        let fold = isToggle || text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
+            UIAction(title: (isFolded ? "Unfold " : "Fold ") + (isToggle ? "toggle" : "section"), image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
+        ])] : []
+        let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
+        let own = (text.embedViews[handled]?.view as? EmbedOptions)?.options ?? []
+        let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
+        let code: [UIMenuElement] = info.kind != .code ? [] : [text.languageMenu(handled, info.props["language"]?.string),
+                                              UIAction(title: "Copy code", image: UIImage(systemName: "doc.on.doc")) { [weak text] _ in text?.copyCode(handled) }]
+        let date = text.dateToChange(in: range).map { index in [UIAction(title: "Change date…", image: UIImage(systemName: "calendar")) { [weak text] _ in text?.chooseDate(at: index) }] } ?? []
+        var children: [UIMenuElement] = isText ? [kinds] : []
+        children.append(text.colorMenu())
+        children += callout
+        children += code
+        children += date
+        children += fold
+        children += text.linkOptions(handled)
+        children += own + text.appActions(whole)
+        children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
+        children.append(UIMenu(options: .displayInline, children: columns(for: text, whole)))
+        children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))
+        return UIMenu(children: children)
     }
 
-    private var dragY: CGFloat = 0
-
-    private func updateDrag(_ y: CGFloat? = nil) {
-        guard var drag, !visible.isEmpty else { return }
-        if let y { dragY = y }
-        drag.ghost.frame.origin.y = dragY + drag.offset
-        handle.center.y = dragY
-        // Between the two blocks nearest the finger.
-        let after = visible.last { text.convert(text.frame(of: $0.fragment), to: overlay).midY < dragY }
-        let line: CGFloat
-        if let after {
-            drag.target = NSMaxRange(text.unit(at: after.location))
-            line = text.convert(text.frame(of: after.fragment), to: overlay).maxY + 4
-        } else {
-            drag.target = visible[0].location
-            line = text.convert(text.frame(of: visible[0].fragment), to: overlay).minY - 6
+    /// What there is about the container a block is in, in its options.
+    private func columns(for text: BlockTextView, _ range: NSRange) -> [UIMenuElement] {
+        func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
+            UIAction(title: command.title, image: command.image, attributes: attributes) { [weak text] _ in text?.run(command) }
         }
-        // Dropping a block on itself does nothing, so don't offer to.
-        let isHome = drag.target.map { $0 >= drag.range.location && $0 <= NSMaxRange(drag.range) } ?? true
-        dropLine.isHidden = isHome
-        dropLine.frame = CGRect(x: text.textContainerInset.left, y: line, width: text.textContainer.size.width, height: 3)
-        self.drag = drag
-    }
-
-    @objc private func scrollWhileDragging() {
-        let edge: CGFloat = 70, top = text.contentInset.top, bottom = bounds.height - text.contentInset.bottom
-        let speed = dragY < top + edge ? (dragY - top - edge) / 6 : dragY > bottom - edge ? (dragY - bottom + edge) / 6 : 0
-        guard speed != 0 else { return }
-        let lowest = max(text.contentSize.height + text.adjustedContentInset.bottom - text.bounds.height, -text.adjustedContentInset.top)
-        text.contentOffset.y = min(max(text.contentOffset.y + speed, -text.adjustedContentInset.top), lowest)
-        updateDrag()
-    }
-
-    private func snapshot(_ range: NSRange) -> UIView {
-        let frames = visible.filter { NSLocationInRange($0.location, range) }.map { text.convert(text.frame(of: $0.fragment), to: overlay) }
-        var frame = frames.dropFirst().reduce(frames.first ?? .zero) { $0.union($1) }.insetBy(dx: 0, dy: -4)
-        frame.origin.x = text.textContainerInset.left
-        frame.size.width = text.textContainer.size.width
-        frame.size.height = min(frame.height, 240)
-        let picture = overlay.superview?.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView()
-        picture.frame = frame
-        picture.alpha = 0.75
-        picture.layer.shadowOpacity = 0.2
-        picture.layer.shadowRadius = 8
-        picture.isUserInteractionEnabled = false
-        return picture
+        if let container = text.container, container.block.kind == .tabs, let part = container.part(of: text) {
+            return [UIMenu(title: "Tabs", image: BlockCommand.tabs.image, children: text.tabMenu(container.block.id, part, inTab: true))]
+        }
+        if let container = text.container, container.block.kind == .synced {
+            return [UIMenu(title: "Synced block", image: BlockCommand.synced.image, children: text.syncedMenu(container.block.id, inside: true))]
+        }
+        guard text.container?.block.kind == .columns else { return (text.canSync(range) ? [action(.sync)] : []) + (text.canPutBeside(range) ? [action(.putBeside)] : []) }
+        return [UIMenu(title: "Columns", image: BlockCommand.columns(2).image, children: [[ColumnCommand.moveLeft, .moveRight, .moveOut], [.add, .even, .duplicate], [.takeApart, .delete]].map { group in
+            UIMenu(options: .displayInline, children: group.map { action(.column($0), text.canRun($0) ? $0 == .delete ? .destructive : [] : .disabled) })
+        })]
     }
 
     // MARK: Slash menu
 
-    func show(_ menu: SlashMenu, beside caret: CGRect) {
+    func show(_ menu: PickMenu, beside caret: CGRect, in text: BlockTextView) {
         self.menu?.removeFromSuperview()
         self.menu = menu
-        menuAnchor = caret
+        (menuAnchor, menuText) = (caret, text)
         overlay.addSubview(menu)
         placeMenu()
     }
@@ -293,14 +291,14 @@ final class BlockEditorHost: UIView {
     /// Below the caret if there's room, otherwise above.
     private func placeMenu() {
         guard let menu, menu.superview === overlay else { return }
-        let caret = text.convert(menuAnchor, to: overlay)
+        let caret = (menuText ?? text).convert(menuAnchor, to: overlay)
         let top = text.contentInset.top + 8, bottom = bounds.height - text.contentInset.bottom - 8
         let below = bottom - caret.maxY - 6, above = caret.minY - 6 - top
-        let goesBelow = below >= min(CGFloat(menu.shown.count) * SlashMenu.rowHeight + 12, 220) || below >= above
+        let goesBelow = below >= min(CGFloat(menu.items.count) * PickMenu.rowHeight + 12, 220) || below >= above
         menu.tallest = min(max(goesBelow ? below : above, 90), 380)
         let height = menu.fittingHeight
-        let x = min(max(caret.minX - 12, 8), bounds.width - SlashMenu.width - 8)
-        menu.frame = CGRect(x: x, y: goesBelow ? caret.maxY + 6 : caret.minY - 6 - height, width: SlashMenu.width, height: height)
+        let x = min(max(caret.minX - 12, 8), bounds.width - PickMenu.width - 8)
+        menu.frame = CGRect(x: x, y: goesBelow ? caret.maxY + 6 : caret.minY - 6 - height, width: PickMenu.width, height: height)
     }
 }
 #endif
