@@ -72,12 +72,10 @@ public enum TableCommand: Hashable, Sendable {
         }
     }
 
-    var image: UIImage? {
+    @MainActor var image: UIImage? {
         switch self {
-        case .color(let color?, _): UIImage(systemName: symbol)?.withTintColor(BlockTheme().color(color), renderingMode: .alwaysOriginal)
-        // Those behind words are too pale to tell apart in a menu.
-        case .background(let color?, _): UIImage(systemName: symbol)?.withTintColor(BlockTheme().color(color), renderingMode: .alwaysOriginal)
-        case .background(nil, _): UIImage(systemName: "square.slash")
+        case .color(let color, _): ColorChoice.text(color).image
+        case .background(let color, _): ColorChoice.background(color).image
         default: UIImage(systemName: symbol)
         }
     }

@@ -14,32 +14,12 @@ extension HTML {
                 var attributes = ""
                 if area.columns.count > 1 { attributes += " colspan=\"\(area.columns.count)\"" }
                 if area.rows.count > 1 { attributes += " rowspan=\"\(area.rows.count)\"" }
-                // The name is for reading back here, and the shade for everything else.
-                let color = table.color(row, column), background = table.background(row, column)
-                if let color { attributes += " data-color=\"\(color.rawValue)\"" }
-                if let background { attributes += " data-background=\"\(background.rawValue)\"" }
-                let css = [color.map { "color:\(shades($0).words)" }, background.map { "background-color:\(shades($0).fill)" }].compactMap(\.self)
-                if !css.isEmpty { attributes += " style=\"\(css.joined(separator: ";"))\"" }
+                attributes += CSSColor.write([.text(table.color(row, column)), .background(table.background(row, column))])
                 result += "<\(tag)\(attributes)>\(inline(text))</\(tag)>"
             }
             result += "</tr>"
         }
         return result + "</table>"
-    }
-
-    /// The light shades of `BlockTheme`, which needs UIKit.
-    private static func shades(_ color: BlockColor) -> (words: String, fill: String) {
-        switch color {
-        case .gray: ("#6F6E69", "#EDEDEB")
-        case .brown: ("#8A5A3C", "#F2E8E1")
-        case .orange: ("#B85C00", "#FBE6D3")
-        case .yellow: ("#8F6A00", "#FBF0C4")
-        case .green: ("#2F7D4F", "#DFF0E5")
-        case .blue: ("#2468A8", "#DCEBF8")
-        case .purple: ("#7748A8", "#ECE2F6")
-        case .pink: ("#B03A78", "#F8E0EC")
-        case .red: ("#C23B34", "#FBE1DF")
-        }
     }
 
     /// An image with its caption. `source` is nil when the file is only here, and then there's just the caption to give.
@@ -89,7 +69,7 @@ extension HTML {
             let area = BlockTable.Area(rows: row..<(row + down), columns: column..<(column + along))
             if down > 1 { for column in area.columns { taken[column] = area.rows.upperBound } }
             if !area.isSingle { merges.append(area) }
-            let color = attributes["data-color"].flatMap(BlockColor.init), background = attributes["data-background"].flatMap(BlockColor.init)
+            let (color, background) = CSSColor.read(attributes["style"] ?? "")
             if color != nil || background != nil { colors.append((area, color, background)) }
             return column
         }

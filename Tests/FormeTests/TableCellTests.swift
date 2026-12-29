@@ -96,6 +96,19 @@ struct TableCellTests {
         typist.check()
     }
 
+    @Test func aHighlightTakesTheBackgroundsPlace() throws {
+        let (typist, view) = try open(named(2, 2))
+        view.focus(1, 1)
+        let cell = try #require(typist.view.field as? TableCell)
+        cell.selectAll(nil)
+        _ = cell.run(.color(.background(.blue)))
+        #expect(table(typist)[1, 1].runs[0].styles == [.background(.blue)])
+        _ = cell.run(.style(.highlight))
+        #expect(table(typist)[1, 1].runs[0].styles == [.highlight])
+        _ = cell.run(.color(.background(.red)))
+        #expect(table(typist)[1, 1].runs[0].styles == [.background(.red)])
+    }
+
     @Test func theMenuStaysShort() {
         func count(_ groups: [[TableCommand.Item]]) -> Int { groups.flatMap(\.self).count }
         var state = TableState()

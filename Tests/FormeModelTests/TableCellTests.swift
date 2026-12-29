@@ -230,6 +230,15 @@ struct TableCellTests {
         #expect(Markdown.read(Markdown.write([.table(table)])).first?.table?.rows == table.rows)
     }
 
+    @Test func aCellsColoursStayApartFromItsWords() throws {
+        var table = named(2, 2)
+        table[1, 1] = RichText([.init("red", [.color(.red)]), .init(" plain")])
+        table.setColor(.blue, Area(row: 1, column: 1)); table.setBackground(.green, Area(row: 1, column: 1))
+        #expect(HTML.read(HTML.write([.table(table)])).first?.table == table)
+        // Other editors use the same name for something of their own.
+        #expect(HTML.read("<p><span data-color=\"x\" style=\"color:#B73831\">a</span></p>")[0].text.runs[0].styles == [.color(.red)])
+    }
+
     @Test func readsSpansFromElsewhere() {
         let html = HTML.read("<table><tr><td rowspan=3>a</td><td>b</td></tr><tr></tr><tr><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>")
         #expect(html.first?.table?.rows == [["a", "b"], ["", "c"], ["d", "e"]] && html.first?.table?.merges == [Area(rows: 0..<2, columns: 0..<1)], "\(html)")

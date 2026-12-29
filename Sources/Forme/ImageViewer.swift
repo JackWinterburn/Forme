@@ -9,6 +9,7 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     private let picture = UIImageView()
     private let close = UIButton(type: .custom)
     private let keptAway: Bool
+    private var isClosing = false
 
     init(_ url: URL, showing image: UIImage?, label: String?, _ editor: BlockEditor) {
         (self.url, self.label, self.editor, keptAway) = (url, label, editor, editor.keepsFocusAway)
@@ -72,13 +73,15 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // Esc can come before it has finished opening. Keeping the keyboard then would leave the text without it for good.
+        guard !isClosing else { return }
         editor?.keepsFocusAway = true
         _ = becomeFirstResponder()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        // SwiftUI can update the editor while the dismissal animation is running.
+        // However it goes, the text can have the keyboard again.
         editor?.keepsFocusAway = keptAway
     }
 
@@ -94,6 +97,7 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     }
 
     @objc func finish() {
+        isClosing = true
         // Before it goes, or the text would come back without its caret.
         editor?.keepsFocusAway = keptAway
         presentingViewController?.dismiss(animated: true)
