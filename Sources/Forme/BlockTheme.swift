@@ -28,41 +28,15 @@ public struct BlockTheme {
 
     // MARK: Colours
 
-    /// For words. Dark enough to read on the page, and light enough in the dark.
-    public func color(_ color: BlockColor) -> UIColor {
-        let (light, dark): (Int, Int) = switch color {
-        case .gray: (0x6F6E69, 0x9B9A97)
-        case .brown: (0x8A5A3C, 0xC09A80)
-        case .orange: (0xB85C00, 0xE8935A)
-        case .yellow: (0x8F6A00, 0xDDB13F)
-        case .green: (0x2F7D4F, 0x62B585)
-        case .blue: (0x2468A8, 0x6AAEE8)
-        case .purple: (0x7748A8, 0xB48AE0)
-        case .pink: (0xB03A78, 0xE284B4)
-        case .red: (0xC23B34, 0xEE827C)
-        }
-        return Self.dynamic(light, dark)
-    }
+    /// For words.
+    public func color(_ color: BlockColor) -> UIColor { Self.dynamic(color.text) }
 
-    /// For behind words, which stay readable on it in their usual colour.
-    public func background(_ color: BlockColor) -> UIColor {
-        let (light, dark): (Int, Int) = switch color {
-        case .gray: (0xEDEDEB, 0x343434)
-        case .brown: (0xF2E8E1, 0x43352C)
-        case .orange: (0xFBE6D3, 0x553520)
-        case .yellow: (0xFBF0C4, 0x4C401B)
-        case .green: (0xDFF0E5, 0x243D30)
-        case .blue: (0xDCEBF8, 0x1F3A52)
-        case .purple: (0xECE2F6, 0x3C2D50)
-        case .pink: (0xF8E0EC, 0x4E2A3D)
-        case .red: (0xFBE1DF, 0x552B29)
-        }
-        return Self.dynamic(light, dark)
-    }
+    /// For behind words.
+    public func background(_ color: BlockColor) -> UIColor { Self.dynamic(color.backgroundShades) }
 
-    private static func dynamic(_ light: Int, _ dark: Int) -> UIColor {
+    private static func dynamic(_ shades: BlockColor.Shades) -> UIColor {
         UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            let hex = traits.userInterfaceStyle == .dark ? shades.dark : shades.light
             return UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
     }

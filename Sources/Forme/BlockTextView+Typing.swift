@@ -131,7 +131,7 @@ extension BlockTextView {
                 blocks = offset == 0 ? [new, block] : [block, new]
                 return Selection(new.id, 0)
             }
-            if block.text.isEmpty, block.kind != .paragraph || block.indent > 0 {
+            if block.text.isEmpty, block.kind != .paragraph || block.indent > 0 || !block.colorProps.isEmpty {
                 // An empty item steps out of its list.
                 if block.indent > 0 { block.indent -= 1 } else { block.kind = .paragraph; block.props = [:] }
                 blocks = [block]
@@ -150,14 +150,14 @@ extension BlockTextView {
                 blocks = [block]
                 return Selection(block.id, offset + 1)
             }
-            var next = Block(block.kind, block.text.suffix(from: offset), indent: block.indent)
+            var next = Block(block.kind, block.text.suffix(from: offset), indent: block.indent, props: block.colorProps)
             if offset == 0, !block.text.isEmpty {
                 // Return before the words pushes them down, and they stay the block they were.
-                next = Block(block.kind.isHeading ? .paragraph : block.kind, indent: block.indent)
+                next = Block(block.kind.isHeading ? .paragraph : block.kind, indent: block.indent, props: block.colorProps)
                 blocks = [next, block]
                 return Selection(block.id, 0)
             }
-            if block.kind.isHeading, next.text.isEmpty { next.kind = .paragraph }
+            if block.kind.isHeading, next.text.isEmpty { next = Block(id: next.id, indent: block.indent) }
             block.text = block.text.prefix(offset)
             blocks = [block, next]
             return Selection(next.id, 0)
@@ -216,7 +216,7 @@ extension BlockTextView {
         guard kind != info.kind, info.kind == .paragraph || info.kind.isList else { return false }
         edit(paragraph) { blocks in
             blocks[0].kind = kind
-            blocks[0].props = props
+            blocks[0].props = props.merging(blocks[0].colorProps) { $1 }
             blocks[0].text = blocks[0].text.suffix(from: (typed as NSString).length)
             return Selection(blocks[0].id, 0)
         }
@@ -268,7 +268,7 @@ extension BlockTextView {
                   before != String(mark.first!), !words.hasPrefix(String(mark.first!)), !words.hasSuffix(String(mark.first!)),
                   before.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { continue }
             edit(paragraph) { blocks in
-                let styled = blocks[0].text.slice(NSMaxRange(open)..<end).changing(0..<(end - NSMaxRange(open))) { $0.styles.insert(style) }
+                let styled = blocks[0].text.slice(NSMaxRange(open)..<end).changing(0..<(end - NSMaxRange(open))) { $0.styles.put(style) }
                 blocks[0].text = blocks[0].text.replacing(open.location..<line.length, with: styled)
                 return Selection(blocks[0].id, open.location + styled.length)
             }
