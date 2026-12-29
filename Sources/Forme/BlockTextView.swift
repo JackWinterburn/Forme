@@ -59,6 +59,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// A change may have made the outline wrong.
     var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
+    /// While a formula is being written.
+    var equationEditor: EquationEditor?
+    /// What was selected before, which says which way a selection is going.
+    private var lastSelected = NSRange()
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
 
@@ -97,6 +101,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         tap.delegate = self
         addGestureRecognizer(tap)
         linkTap = tap
+        let edit = UITapGestureRecognizer(target: self, action: #selector(equationTapped))
+        edit.delegate = self
+        addGestureRecognizer(edit)
+        equationTap = edit
         hint.isUserInteractionEnabled = false
         hint.isAccessibilityElement = false
         addSubview(hint)
@@ -106,6 +114,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
     private(set) weak var linkTap: UITapGestureRecognizer?
+    private(set) weak var equationTap: UITapGestureRecognizer?
 
     override var undoManager: UndoManager? { history }
 
@@ -281,7 +290,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     /// Changes the storage directly, telling the keyboard so its suggestions keep up.
-    private func rewrite(_ body: () -> Void) {
+    func rewrite(_ body: () -> Void) {
         inputDelegate?.textWillChange(self)
         isLoading = true
         textStorage.beginEditing()
@@ -334,7 +343,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         let link = attributes[.target] as? String
         // Typing inside a link carries it on. Typing after one doesn't.
         let goesOn = link != nil && textStorage.attribute(.target, at: range.location, effectiveRange: nil) as? String == link
-        return (attributes[.styles] as? Set<TextStyle> ?? [], goesOn ? link : nil)
+        // What's typed beside a formula isn't part of it.
+        return ((attributes[.styles] as? Set<TextStyle> ?? []).subtracting([.equation]), goesOn ? link : nil)
     }
 
     func choose(_ styles: Set<TextStyle>) {
@@ -380,7 +390,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             kinds.insert(info.kind)
             indents.append(info.indent)
             backgrounds.insert(info.background)
-            if info.kind.isText { colors.insert(info.color) }
+            if info.kind.takesColor { colors.insert(info.color) }
         }
         if colors.count == 1 { state.blockColor = colors.first ?? nil }
         if backgrounds.count == 1 { state.blockBackground = backgrounds.first ?? nil }
@@ -681,6 +691,7 @@ extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
         guard needsRepair, markedTextRange == nil else { return }
         needsRepair = false
         separateEmbeds()
+        mendEquations()
         var seen: Set<UUID> = [], fixes: [(NSRange, BlockInfo)] = []
         BlockText.eachBlock(in: textStorage) { info, range in
             var fixed = info
@@ -714,8 +725,9 @@ extension BlockTextView: UITextViewDelegate {
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
+        defer { lastSelected = selectedRange }
         guard !isLoading else { return }
-        let allowed = editable(selectedRange)
+        let allowed = aroundEquations(editable(selectedRange), from: lastSelected)
         if allowed != selectedRange, markedTextRange == nil { selectedRange = allowed }
         if selectedRange.length == 0 { showCaret() }
         history.moved(selectedRange)
@@ -726,7 +738,7 @@ extension BlockTextView: UITextViewDelegate {
     /// Asked before every key, which `insertText` and `deleteBackward` then deal with, and before changes that don't go
     /// through either.
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        guard text.count > 1, text.contains(where: \.isNewline) else { return true }
+        guard text.count > 1, text.contains(where: \.isNewline) else { return !replaceEquations(range, with: text) }
         selectedRange = editable(range)
         insert(plain: text)
         return false

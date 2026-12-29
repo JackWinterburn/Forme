@@ -39,6 +39,7 @@ public enum HTML {
             case .callout: result += "<aside\(block.icon.stored.map { " data-icon=\"\(escaped($0))\"" } ?? "")\(style)>\(text)</aside>"
             case .code: result += "<pre\(style)><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
+            case .equation: result += Equation(block.text.plain).mathML(isBlock: true, style: style) ?? "<div class=\"math\"\(style)>\(escaped(block.text.plain))</div>"
             case .image: result += figure(block, source: block.source.flatMap(image), inline: inline)
             case .table: result += table(BlockTable(block), inline: inline)
             default: result += "<p\(style)>\(text)</p>"
@@ -54,7 +55,7 @@ public enum HTML {
 
     private static func inline(_ text: RichText) -> String {
         text.runs.map { run in
-            var html = escaped(run.text).replacingOccurrences(of: "\n", with: "<br>")
+            var html = run.equations?.map { Equation($0).mathML(isBlock: false) ?? "<span class=\"math\">\(escaped($0))</span>" }.joined() ?? escaped(run.text).replacingOccurrences(of: "\n", with: "<br>")
             for (style, tag) in tags.reversed() where run.styles.contains(style) { html = "<\(tag)>\(html)</\(tag)>" }
             let style = CSSColor.write([.text(run.styles.color), .background(run.styles.background)])
             if !style.isEmpty { html = "<span\(style)>\(html)</span>" }
@@ -132,12 +133,37 @@ public enum HTML {
                     close(tag.name)
                 } else if Self.skipped.contains(tag.name), !tag.closesItself {
                     rest = rest.range(of: "</\(tag.name)", options: .caseInsensitive).map { rest[$0.lowerBound...] } ?? ""
+                } else if !tag.closesItself, let formula = Formula(tag, rest) {
+                    rest = formula.rest
+                    add(formula)
                 } else {
                     open(tag)
                 }
             }
             finish()
             endTable()
+        }
+
+        private mutating func add(_ formula: Formula) {
+            guard let source = formula.source else { return }
+            guard formula.isBlock, column == nil else {
+                if pendingSpace, !text.isEmpty { text.append(.init(" ")) }
+                pendingSpace = false
+                return text.append(.equation(source, styles))
+            }
+            finish()
+            blocks.append(.equation(source))
+            blocks[blocks.count - 1].props = formula.props
+        }
+
+        /// Those of everything it's inside.
+        private var styles: Set<TextStyle> {
+            var styles: Set<TextStyle> = []
+            for element in stack {
+                styles.subtract(element.removes)
+                element.styles.forEach { styles.put($0) }
+            }
+            return styles
         }
 
         private mutating func open(_ tag: Tag) {
@@ -235,12 +261,7 @@ public enum HTML {
         }
 
         private mutating func add(_ string: String) {
-            let link = stack.last { $0.link != nil }?.link
-            var styles: Set<TextStyle> = []
-            for element in stack {
-                styles.subtract(element.removes)
-                element.styles.forEach { styles.put($0) }
-            }
+            let link = stack.last { $0.link != nil }?.link, styles = styles
             if isInside("pre") {
                 text.append(.init(string))
                 return
@@ -304,14 +325,14 @@ public enum HTML {
 
     // MARK: Pieces
 
-    private struct Tag {
+    struct Tag {
         var name: String
         var closes: Bool
         var closesItself: Bool
         var attributes: [String: String]
     }
 
-    private static func tag(_ text: Substring) -> (Tag, Substring)? {
+    static func tag(_ text: Substring) -> (Tag, Substring)? {
         var rest = text.dropFirst()
         let closes = rest.first == "/"
         if closes { rest = rest.dropFirst() }
@@ -364,7 +385,7 @@ public enum HTML {
         "ccedil": "ç", "uuml": "ü", "ouml": "ö", "auml": "ä", "ntilde": "ñ", "larr": "←", "rarr": "→", "zwnj": "\u{200C}", "shy": "\u{AD}",
     ]
 
-    private static func unescaped(_ text: String) -> String {
+    static func unescaped(_ text: String) -> String {
         guard text.contains("&") else { return text }
         var result = ""
         var rest = Substring(text)

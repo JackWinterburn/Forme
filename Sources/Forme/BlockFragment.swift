@@ -58,6 +58,7 @@ final class BlockFragment: NSTextLayoutFragment {
         drawDecoration(at: point)
         UIGraphicsPopContext()
         super.draw(at: point, in: context)
+        drawEquations(at: point, in: context)
     }
 
     private func drawDecoration(at point: CGPoint) {

@@ -27,6 +27,7 @@ public struct BlockRenderer {
         container.lineFragmentPadding = 0
         manager.textContainer = container
         manager.delegate = supplier
+        storage.delegate = supplier
         storage.addTextLayoutManager(manager)
         let text = format.attributed(document.blocks)
         BlockText.renumber(text)
@@ -41,7 +42,7 @@ public struct BlockRenderer {
         self.fragments = fragments
     }
 
-    private final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
+    @MainActor private final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate, NSTextContentStorageDelegate {
         let theme: BlockTheme
         init(theme: BlockTheme) { self.theme = theme }
 
@@ -51,6 +52,8 @@ public struct BlockRenderer {
             fragment.flattensSymbols = true
             return fragment
         }
+
+        func textContentStorage(_ storage: NSTextContentStorage, textParagraphWith range: NSRange) -> NSTextParagraph? { storage.textStorage.flatMap { InlineEquations.paragraph($0, range) } }
     }
 
     // MARK: Output

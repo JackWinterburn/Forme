@@ -117,6 +117,22 @@ Several cells are chosen with Shift and a click or an arrow, by dragging a point
 - **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
 - **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
+## Equations
+
+`Equation` reads LaTeX into a tree of `EquationNode`, `EquationLayout` sets the tree with the rules TeX uses, and `EquationBox` draws it as glyphs and lines. There's no web view. The font is STIX Two Math, which every device has, and its MATH table says how far scripts are raised, how thick lines are and which bigger brackets there are. Without it another font does, with rough measurements.
+
+It covers scripts, fractions, roots, Greek, operators, relations, arrows, limits, brackets that grow, matrices, cases, aligned lines, accents, text and the alphabets. It has no macros, colours, numbering or packages. Anything it doesn't know isn't guessed at: the source is shown, with what's wrong. `EquationParser` stops at 8,000 bytes and 20 levels, so nothing pasted can hang it.
+
+**A block** has kind `equation`, and its text is the LaTeX. One wider than the column scrolls sideways on screen, so it can still be read on a phone, and shrinks to fit on paper.
+
+**In a line**, a formula is a run with the style `equation` whose words are the source between dollar signs, `$x^2$`. Copying, searching, undoing and merging work on that and know nothing of maths, and an older version shows the source. `InlineEquations` gives the layout a different paragraph, just as long: an attachment, then zero width joiners, which take up no room and join on to it. So the system sees one character and the caret goes past in one step. `BlockFragment` draws the formula there. One wider than the line shrinks.
+
+- `aroundEquations` keeps a selection from cutting one in half, and `replaceEquations` does the same for deleting by the word.
+- If the system leaves part of one behind, `mendEquations` makes it plain words.
+- In a table's cell or a caption the source is shown.
+
+**Dollars** are more often money. `InlineEquation.isLikely` decides, for typing and for Markdown alike, and if in doubt says no. When Markdown is written, a formula it would say no to is written the way GitHub does, `` $`5`$ ``, and words it would say yes to have their dollar signs escaped.
+
 ## Folding
 
 Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.

@@ -25,6 +25,7 @@ extension BlockTextView {
                 return nil
             }
         case .link: editLink()
+        case .inlineEquation: insertInlineEquation()
         case .addImage: editor?.onAddImage?()
         case .selectBlock:
             let block = paragraphs(touching: range)
@@ -76,6 +77,7 @@ extension BlockTextView {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: table.id) }
             return
         }
+        if kind == .equation { return addEquation() }
         guard kind.isText else { return insert([Block(kind)]) }
         edit(range, name: "Change Block") { blocks in
             // Choosing the same kind again goes back to plain text.
@@ -487,12 +489,13 @@ extension BlockTextView: UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
+        if recognizer === equationTap { return link(at: recognizer.location(in: self)) == nil && equation(at: recognizer.location(in: self)) != nil }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         return (!isFirstResponder || recognizer.modifierFlags.contains(.command)) && link(at: recognizer.location(in: self)) != nil
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        recognizer === linkTap && other is UITapGestureRecognizer
+        (recognizer === linkTap || recognizer === equationTap) && other is UITapGestureRecognizer
     }
 }
 #endif
