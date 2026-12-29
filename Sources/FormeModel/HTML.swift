@@ -200,8 +200,8 @@ public enum HTML {
                     if let color { element.props["color"] = .string(color.rawValue) }
                     if let background { element.props["background"] = .string(background.rawValue) }
                 } else if !Self.blockTags.contains(name) {
-                    if let color { element.styles.put(.color(color)) }
-                    if let background { element.styles.put(.background(background)) }
+                    if let color, tag.attributes["data-color"] == nil { element.styles.put(.color(color)) }
+                    if let background, tag.attributes["data-background"] == nil { element.styles.put(.background(background)) }
                 }
                 if css.contains("font-weight:bold") || css.firstMatch(of: /font-weight:[6-9]00/) != nil { element.styles.insert(.bold) }
                 if css.contains("font-weight:normal") || css.contains("font-weight:400") { element.removes.insert(.bold); element.styles.remove(.bold) }
