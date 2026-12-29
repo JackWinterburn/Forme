@@ -206,6 +206,7 @@ extension BlockTextView {
         case "#": kind = .heading1
         case "##": kind = .heading2
         case "###": kind = .heading3
+        case "####": kind = .heading4
         case "-", "*", "+", "•": kind = .bullet
         case "[]", "[ ]": kind = .todo
         case "[x]", "[X]": (kind, props) = (.todo, ["done": .bool(true)])

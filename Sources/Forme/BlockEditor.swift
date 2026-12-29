@@ -33,6 +33,8 @@ public final class BlockEditor {
     }
 
     public internal(set) var state = State()
+    /// Goes up whenever the words or the selection may have changed, for a view that has to work something out afresh.
+    public internal(set) var revision = 0
 
     /// Called after every change, however small. Reading `document` costs more, so wait for a pause before saving.
     @ObservationIgnored public var onChange: (() -> Void)?

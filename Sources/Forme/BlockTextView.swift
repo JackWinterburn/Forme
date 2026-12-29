@@ -199,6 +199,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// Shows the same blocks in another theme.
     func restyle(_ format: BlockText) {
+        let top = topBlock, cell = (field as? TableCell).flatMap { cell in cell.table.map { (table: $0.block.id, row: cell.row, column: cell.column, selected: cell.selectedRange) } }
         self.format = format
         backgroundColor = theme.background
         tintColor = theme.accent
@@ -206,8 +207,18 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         for entry in embedViews.values { entry.view.removeFromSuperview() }
         embedViews = [:]
         laidOutWidth = 0
+        fitColumn()
         show(blocks, keepsHistory: true)
+        // Measured whole and at once. If the part on screen goes first, the rest is a guess that TextKit doesn't correct, and
+        // the page then jumps and has gaps in it.
+        if let manager = textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
         host?.restyle()
+        if let top, let range = range(of: top.id) { scroll(to: range, below: top.distance) }
+        guard let cell else { return }
+        // The cell being written in went with its table.
+        layoutIfNeeded()
+        guard let table = embedViews[cell.table]?.view as? TableBlockView, table.focus(cell.row, cell.column) else { return }
+        table.cells[cell.row][cell.column].selectedRange = cell.selected
     }
 
     func select(_ selection: Selection) {
@@ -392,6 +403,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             (state.color, state.background) = (field.color, field.background)
         }
         if let editor, state != editor.state { editor.state = state }
+        editor?.revision += 1
     }
 
     private var selectedRuns: [RichText.Run] { BlockText.blocks(in: textStorage.attributedSubstring(from: editable(selectedRange))).filter(\.kind.isText).flatMap(\.text.runs) }
@@ -405,6 +417,16 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     // MARK: Layout
 
     override func layoutSubviews() {
+        fitColumn()
+        super.layoutSubviews()
+        layoutExtras()
+        // The keyboard came up: keep the caret in sight.
+        if bounds.height < lastHeight, isFirstResponder { DispatchQueue.main.async { [self] in scrollRangeToVisible(selectedRange) } }
+        lastHeight = bounds.height
+    }
+
+    /// Sets how wide the lines are.
+    private func fitColumn() {
         if bounds.width != laidOutWidth, bounds.width > 0 {
             laidOutWidth = bounds.width
             // Room on the left for the handle that moves a block.
@@ -412,11 +434,6 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
             textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
         }
-        super.layoutSubviews()
-        layoutExtras()
-        // The keyboard came up: keep the caret in sight.
-        if bounds.height < lastHeight, isFirstResponder { DispatchQueue.main.async { [self] in scrollRangeToVisible(selectedRange) } }
-        lastHeight = bounds.height
     }
 
     /// Room for floating bars arrives after the text does. At the top, stay at the top.
@@ -576,7 +593,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         let range = paragraph(at: selectedRange.location), info = info(at: selectedRange.location)
         let isAlone = string.length <= 1
         let words: String? = switch info.kind {
-        case .heading1, .heading2, .heading3: BlockCommand.turnInto(info.kind).title
+        case .heading1, .heading2, .heading3, .heading4: BlockCommand.turnInto(info.kind).title
         case .paragraph: isAlone ? "Write, or press / for blocks" : "Press / for blocks"
         case .todo: "To do"
         case .quote, .callout, .code, .bullet, .numbered: nil

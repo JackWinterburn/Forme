@@ -278,7 +278,7 @@ final class TableBlockView: UIView {
 /// One cell. A text view of its own, unlike the rest of a document, because a selection never has to leave it.
 final class TableCell: UITextView, UITextViewDelegate, BlockField {
     let row: Int, column: Int
-    private weak var table: TableBlockView?
+    private(set) weak var table: TableBlockView?
     private let words = NSTextStorage()
     private var isShowing = false
     /// Styles chosen for the next words typed, until the caret goes elsewhere.

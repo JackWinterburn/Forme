@@ -24,6 +24,7 @@ public enum Markdown {
             case .heading1: result += "# " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading2: result += "## " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading3: result += "### " + text.replacingOccurrences(of: "\n", with: " ")
+            case .heading4: result += "#### " + text.replacingOccurrences(of: "\n", with: " ")
             case .bullet: result += pad + "- " + hung
             case .toggle:
                 result += pad + "- " + hung
@@ -203,7 +204,7 @@ public enum Markdown {
                 continue
             }
             if let heading = trimmed.wholeMatch(of: /(#{1,6})\s+(.*?)(\s+#+)?/) {
-                let kind: BlockKind = heading.1.count == 1 ? .heading1 : heading.1.count == 2 ? .heading2 : .heading3
+                let kind = [BlockKind.heading1, .heading2, .heading3, .heading4][min(heading.1.count, 4) - 1]
                 blocks.append(Block(kind, parse(String(heading.2))))
                 levels = []
                 continue
