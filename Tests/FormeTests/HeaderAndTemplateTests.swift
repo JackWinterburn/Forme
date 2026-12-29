@@ -35,6 +35,76 @@ struct HeaderAndTemplateTests {
         return typist.view.frame(of: try #require(typist.view.visibleBlocks().first).fragment).minY
     }
 
+    // MARK: Another width
+
+    /// How far down the window a line is.
+    private func height(of line: Int, _ typist: Typist) throws -> CGFloat {
+        let view = typist.view, manager = try #require(view.textLayoutManager)
+        let start = (view.text as NSString).range(of: "Line \(line) of").location
+        let place = try #require(manager.location(manager.documentRange.location, offsetBy: start))
+        return view.frame(of: try #require(manager.textLayoutFragment(for: place) as? BlockFragment)).minY - view.contentOffset.y
+    }
+
+    private var wrapping: [Block] { (0..<120).map { Block(.paragraph, RichText("Line \($0) of a page" + String(repeating: " with words enough to wrap", count: 12))) } }
+
+    private func resize(_ typist: Typist, _ width: CGFloat) {
+        typist.window.frame.size.width = width
+        typist.view.host?.frame.size.width = width
+        typist.window.layoutIfNeeded()
+        typist.view.layoutIfNeeded()
+    }
+
+    @Test(arguments: [false, true]) func whatIsReadStaysInAnotherWidth(hasCover: Bool) throws {
+        let typist = typist(wrapping), view = typist.view
+        if hasCover { typist.editor.cover = .colors([.green, .blue]) }
+        view.layoutIfNeeded()
+        // The top of a paragraph where the first line in sight goes.
+        view.contentOffset.y += try height(of: 60, typist) - 96
+        view.layoutIfNeeded()
+        let before = try height(of: 60, typist), offset = view.contentOffset.y
+        #expect(abs(before - 96) < 2)
+        for width in [500.0, 834, 420, 834] {
+            resize(typist, width)
+            #expect(abs(try height(of: 60, typist) - before) < 2, "\(width) wide")
+        }
+        #expect(abs(view.contentOffset.y - offset) < 2)
+    }
+
+    @Test func theCaretStaysInSightInAnotherWidth() throws {
+        let typist = typist(wrapping), view = typist.view
+        typist.window.makeKeyAndVisible()
+        view.becomeFirstResponder()
+        view.contentOffset.y += try height(of: 60, typist) - 700
+        typist.caret(60, 3)
+        view.layoutIfNeeded()
+        let before = try height(of: 60, typist)
+        #expect(view.isFirstResponder && before > 500)
+        for width in [500.0, 834] {
+            resize(typist, width)
+            #expect(abs(try height(of: 60, typist) - before) < 2, "\(width) wide")
+        }
+    }
+
+    @Test(arguments: [false, true]) func theTopStaysAtTheTopInAnotherWidth(hasContents: Bool) {
+        let headings = (0..<120).map { Block(.heading1, RichText("Section \($0)")) }
+        let typist = typist(hasContents ? [Block(.contents)] + headings + wrapping : wrapping)
+        if hasContents { typist.editor.cover = .colors([.green, .blue]) }
+        typist.view.layoutIfNeeded()
+        for width in [500.0, 834] {
+            resize(typist, width)
+            #expect(typist.view.contentOffset.y == -96)
+        }
+    }
+
+    @Test func aCoverCarriesOnPastTheSide() {
+        let typist = typist([Block(.paragraph, "Pears")]), header = typist.view.header
+        #expect(header.cover.beyond.isHidden)
+        typist.editor.cover = .colors([.green, .blue])
+        typist.view.layoutIfNeeded()
+        #expect(!header.cover.beyond.isHidden && header.cover.beyond.frame == header.cover.frame.offsetBy(dx: header.cover.frame.width, dy: 0))
+        #expect(!header.takes(CGPoint(x: header.cover.frame.maxX + 20, y: 0)))
+    }
+
     // MARK: Icon and cover
 
     @Test func iconAndCoverMakeRoomAndUndo() throws {
