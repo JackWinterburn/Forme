@@ -89,6 +89,7 @@ extension BlockTextView {
 
     /// Takes blocks away as one step, wherever they are.
     func remove(_ ids: Set<UUID>, name: String) {
+        if !isPart, ids.contains(where: { container(of: $0) != nil }) { return rearrange(name) { $0 = BlockTree.remove(ids, from: $0) } }
         var runs: [NSRange] = []
         BlockText.eachBlock(in: textStorage) { info, range in
             guard ids.contains(info.id) else { return }

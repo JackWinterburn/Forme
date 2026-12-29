@@ -24,6 +24,8 @@ public protocol BlockEmbed {
     func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat]
     /// Places in it that lead to other blocks, measured from its top left corner, for a PDF.
     func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)]
+    /// Where all of it leads on the web, for a PDF.
+    func address(_ block: Block) -> URL?
     /// For one that's made from the document's headings as well as its own block: itself, with those to read. Its blocks are
     /// measured and updated again whenever the headings change. Each document asks for one of its own.
     func reading(_ outline: BlockOutline) -> BlockEmbed?
@@ -35,6 +37,7 @@ extension BlockEmbed {
     public func focus(_ view: UIView) -> Bool { false }
     public func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat] { [] }
     public func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)] { [] }
+    public func address(_ block: Block) -> URL? { nil }
     public func reading(_ outline: BlockOutline) -> BlockEmbed? { nil }
 }
 
@@ -67,13 +70,11 @@ final class LiveChange {
 /// Holds an embed's place in the text.
 final class EmbedAttachment: NSTextAttachment {
     let block: Block
-    private let embed: BlockEmbed?
-    private let theme: BlockTheme
+    private let format: BlockText?
 
-    init(_ block: Block, _ embed: BlockEmbed, _ theme: BlockTheme) {
+    init(_ block: Block, _ format: BlockText) {
         self.block = block
-        self.embed = embed
-        self.theme = theme
+        self.format = format
         super.init(data: nil, ofType: nil)
         // Without a picture of its own the system draws a file icon.
         image = UIImage()
@@ -81,15 +82,14 @@ final class EmbedAttachment: NSTextAttachment {
 
     required init?(coder: NSCoder) {
         block = Block()
-        embed = nil
-        theme = BlockTheme()
+        format = nil
         super.init(coder: coder)
     }
 
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: NSTextLocation, textContainer: NSTextContainer?,
                                    proposedLineFragment: CGRect, position: CGPoint) -> CGRect {
         let width = (textContainer?.size.width ?? proposedLineFragment.width) - BlockTheme.inset(block.kind, indent: block.indent)
-        return MainActor.assumeIsolated { CGRect(x: 0, y: 0, width: width, height: embed?.height(block, width: width, theme: theme) ?? 0) }
+        return MainActor.assumeIsolated { CGRect(x: 0, y: 0, width: width, height: format?.height(of: block, width: width) ?? 0) }
     }
 }
 

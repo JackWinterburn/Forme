@@ -41,10 +41,16 @@ extension BlockTable {
         return area
     }
 
-    /// Joins cells into one. The first keeps its words and the rest lose theirs.
+    /// Joins cells into one, with the words of them all, each on a line of its own.
     public mutating func merge(_ area: Area) {
         let area = grown(area)
         guard !area.rows.isEmpty, !area.columns.isEmpty, !area.isSingle else { return }
+        var words = RichText()
+        for cell in area.rows.flatMap({ row in area.columns.map { rows[row][$0] } }) where !cell.isEmpty {
+            if !words.isEmpty { words.append(RichText("\n")) }
+            words.append(cell)
+        }
+        rows[area.rows.lowerBound][area.columns.lowerBound] = words
         merges.removeAll { $0.overlaps(area) }
         merges.append(area)
         settle()

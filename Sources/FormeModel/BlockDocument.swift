@@ -17,7 +17,7 @@ public struct BlockDocument: Hashable, Codable, Sendable {
     public private(set) var settings: DocumentSettings
 
     public init(_ blocks: [Block] = [], settings: DocumentSettings = DocumentSettings()) {
-        self.blocks = blocks
+        self.blocks = BlockTree.flatten(blocks)
         self.settings = settings
         order = Version()
         deleted = [:]
@@ -55,7 +55,7 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         var changed = false
         var seen: Set<UUID> = []
         var result: [Block] = []
-        for var block in new where seen.insert(block.id).inserted {
+        for var block in BlockTree.flatten(new) where seen.insert(block.id).inserted {
             if let before = old[block.id] {
                 block.version = before.version
                 if !block.hasSameContent(as: before) {
@@ -170,8 +170,12 @@ public struct BlockDocument: Hashable, Codable, Sendable {
             (kept, other) = a.tieBreaker >= b.tieBreaker ? (a, b) : (b, a)
         }
         kept.version = version
+        // What's in them is merged by itself.
+        if kept.kind.isContainer, kept.kind == other.kind { kept.takeParts(from: other); return [kept] }
         // Two views of the same file, one perhaps taller than the other. What's in the file is the app's to merge.
         if !kept.kind.isText, kept.kind == other.kind, let source = kept.source, source == other.source, aText == bText { return [kept] }
+        // Nobody wrote what's on a bookmark, so looking the page up on both isn't worth two of them.
+        if let bookmark = kept.bookmark, bookmark.address == other.bookmark?.address { return [kept] }
         // Only losing words is worth showing twice. A box ticked on one device and not the other isn't.
         guard !kept.text.plain.contains(other.text.plain) || (!kept.kind.isText && kept.props != other.props) else { return [kept] }
         other.id = copyID(of: other)

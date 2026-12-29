@@ -7,13 +7,17 @@ import Foundation
 public enum HTML {
     // MARK: Writing
 
-    /// `image` gives the address to write for an image's source, or nil to leave the picture out, as when it's a file only this
-    /// app has.
+    /// `image` gives the address to write for the source of an image or an attached file, or nil to leave the picture out and only
+    /// name the file, as when it's one only this app has.
     public static func write(_ blocks: [Block], image: (String) -> String? = { isSafe($0) ? $0 : nil }) -> String {
         let (blocks, anchors) = blocks.writingOutContents()
+        return write(blocks, anchors, image)
+    }
+
+    private static func write(_ blocks: [Block], _ anchors: [UUID: String], _ image: (String) -> String?) -> String {
         var result = ""
         var open: [String] = []
-        for block in blocks {
+        for block in BlockTree.nest(blocks) {
             if block.kind.isList {
                 let tag = block.kind == .numbered ? "ol" : "ul"
                 while open.count > block.indent + 1 { result += "</\(open.removeLast())>" }
@@ -42,6 +46,13 @@ public enum HTML {
             case .equation: result += Equation(block.text.plain).mathML(isBlock: true, style: style) ?? "<div class=\"math\"\(style)>\(escaped(block.text.plain))</div>"
             case .image: result += figure(block, source: block.source.flatMap(image), inline: inline)
             case .table: result += table(BlockTable(block), inline: inline)
+            case .bookmark: result += "<p\(style)>\(inline(block.link(to: block.bookmark?.url?.absoluteString ?? "")))</p>"
+            case .file: result += "<p\(style)>\(inline(block.link(to: block.source.flatMap(image) ?? "")))</p>"
+            case .columns:
+                result += "<div style=\"display:flex;gap:24px\">" + zip(block.parts, block.columnWidths).map { part, width in
+                    "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id), anchors, image))</div>"
+                }.joined() + "</div>"
+            case _ where block.kind.isContainer: result += block.parts.map { write(block.contents(of: $0.id), anchors, image) }.joined()
             default: result += "<p\(style)>\(text)</p>"
             }
         }

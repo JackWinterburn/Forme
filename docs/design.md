@@ -44,6 +44,22 @@ Merging gives the same answer whichever way round the copies are, so devices agr
 
 An app from before there were settings leaves them out when it saves.
 
+## Icon and cover
+
+Both are settings: `icon` is an emoji, and `cover` is either `{"colors": ["blue", "green"]}` or `{"source": …, "position": 0.5}`, where the position is how far down the picture the band is. A picture's file is the app's to keep, like an image's. **A clean-up of unused files must count `settings.cover?.source`** as well as `Block.sources`.
+
+`PageHeader` is a view in the text view, above the words, which `textContainerInset` makes room for. So it scrolls with them and costs nothing while it does: the picture is decoded once, off the main thread and no larger than needed. Changing either setting leaves the words alone (`differsBelowHeader`), and if the page is scrolled, what's being read stays where it is. `PrintedHeader` draws the same for PDFs, where the first page has less room for words.
+
+The buttons to add them show only in an empty document or with the pointer above the words, in a gap that's there anyway, so nothing moves when they come and go.
+
+## Template buttons
+
+A button's label is its block's `text`. What it adds is in its `props["blocks"]`, whole blocks without versions, and it's merged as one: a template is changed rarely and all at once, and blocks of its own in the document would have to be hidden everywhere else. Pressing it adds `renewed` copies, with new ids and the same files, exactly as **Duplicate** does. A template button in a template is only copied, so nothing can run away.
+
+`Block.sources` gives a block's files with those of its template. Use it, and not `source`, for anything about files. `Block.files` has a video's picture as well, which a block can do without, so a clean-up must count that too. `Block.texts` has a template's words, so search finds them, but they aren't in the word count.
+
+`TemplateDraft` is a button being changed, with a `BlockEditor` of its own. Nothing changes in the document until it's saved, as one step. The app's own blocks are only pictures there, because what they keep outside the document is there for one editor.
+
 ## Colours
 
 `BlockColor` is a name, with a shade for light and one for dark (`BlockColor.Shades`, which `BlockTheme` turns into colours). On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
@@ -107,9 +123,36 @@ Moving to another cell waits until the keyboard has finished with Tab or Return.
 
 - **Widths** are in points beside 17-point words, not shares of the page. A column is as wide as its words need, and those are as big on a phone as on a Mac. Null is a column that looks after itself; those share what's left. **Fit to width** is a mark, not a set of widths, so it fits every screen.
 - **Colours** are kept by cell. Colouring a column colours its cells, and a new row carries on any colour that runs all the way down one.
-- **Joined cells** are rectangles that never overlap. The cells beneath have no words. Every change to a table goes through `BlockTable`, which keeps this true: a row put inside a joined cell makes it taller, words outlive the row they were in, and rows held together move together. If an older version writes in a covered cell, the cells come apart, because words nobody can see are lost.
+- **Joined cells** are rectangles that never overlap. Joining cells puts all their words in the first, and the cells beneath have none. Every change to a table goes through `BlockTable`, which keeps this true: a row put inside a joined cell makes it taller, words outlive the row they were in, and rows held together move together. If an older version writes in a covered cell, the cells come apart, because words nobody can see are lost.
 
 Several cells are chosen with Shift and a click or an arrow, by dragging a pointer, or with **Select cells**, which has corners to drag. The caret stays in the first one, so the usual commands still have somewhere to go.
+
+## Blocks that hold blocks
+
+Columns are a *container*: a block with named parts that each hold blocks.
+
+**In the document** the list stays flat. The container comes first, with its parts' ids in `props["parts"]`. The blocks in it follow as ordinary blocks, each with `props["in"]` saying which container and part it's in. So every block is merged by itself, and an app that doesn't know the kind shows a placeholder and then all the words. Merging can leave the list untidy: a block whose container is gone, or a part with nothing in it. `BlockTree.nest` puts that right, the same way on every device, and never drops a block.
+
+**In the editor** the list is a tree. `BlockTree.nest` moves the blocks into their container's `contents`, and `flatten` moves them back. The container is an embed in the main text, and its paragraph has the only true copy of what's in it.
+
+- `PartsView` keeps a `BlockTextView` for each part, so typing, menus, folding, tables and drawings are the same code as in the main text.
+- A part passes its changes up as a change to the container's `contents`. That is what's recorded, so there's one undo history, in order. `History` also notes where the caret was in the part.
+- The main text passes changes made any other way, such as undo or merging, down through `PartsView.show`.
+- `BlockEditor.text` is the text with the caret, and commands act on it. `editor.view` is always the main text.
+- To move blocks between texts, use `BlockTextView.rearrange` with the functions in `BlockTree`. It's one step to undo, and the caret stays with its words.
+- `PartHeights` works out how tall a part is without a view, and remembers each block. PDFs lay parts out again with a `BlockRenderer` for each.
+
+Containers don't go inside one another. Whatever puts one there gets its blocks one after the other instead.
+
+To make another kind:
+
+1. Add it to `BlockKind.containers`. That covers merging, copying, search, Markdown and moving blocks.
+2. Write a `PartsEmbed` and register it in `BlockText.builtIn`. Its `layout` says where each part goes. Leave out a part that isn't on show, as tabs would, and its text is hidden. `printed` can give other blocks to print in its place, such as each tab's name and then its contents.
+3. For anything around the parts, such as a row of tabs, subclass `PartsView`, override `arranged`, and return it from `makeView`. Start the parts' frames lower down to leave room.
+4. Keep what goes with a part, such as its name, in its `BlockPart.props`, and change it with `editor.change`.
+5. Give `HTML.write` a case if the parts shouldn't simply follow one another.
+
+`ColumnsEmbed` is an example of all of these.
 
 ## Images
 
@@ -133,6 +176,16 @@ It covers scripts, fractions, roots, Greek, operators, relations, arrows, limits
 
 **Dollars** are more often money. `InlineEquation.isLikely` decides, for typing and for Markdown alike, and if in doubt says no. When Markdown is written, a formula it would say no to is written the way GitHub does, `` $`5`$ ``, and words it would say yes to have their dollar signs escaped.
 
+## Bookmarks and files
+
+- **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
+- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file that goes with a block.
+- **Addresses** only open if they're `http` or `https`, whatever a pasted block says.
+- **Playing.** No player is made until someone presses play. One plays at a time, and it stops when its view leaves the window, which is also what happens when its block is deleted.
+- **The clipboard** has to be in memory, so files over 10 MB go on it as a place to copy from.
+
+`BlockEmbed.address` makes the whole of an embed a link in a PDF. An embed's view that is `EmbedOptions` adds its own items to the menu beside the block.
+
 ## Folding
 
 Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.
@@ -141,6 +194,6 @@ Only folding hides things. If an edit puts blocks that were in sight under a fol
 
 ## Limits
 
-- Blocks are in one column. Side-by-side columns don't fit a single text view and would need an embed.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - Code isn't coloured.

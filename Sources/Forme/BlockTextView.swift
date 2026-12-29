@@ -31,7 +31,16 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     private(set) var format: BlockText
     var theme: BlockTheme { format.theme }
 
-    let history = History()
+    /// The container this is a part of, or nil for the main text. See `PartsView`.
+    private(set) weak var container: PartsView?
+    let isPart: Bool
+    /// The document has one history, whichever text was changed.
+    var history: History { isPart ? root.ownHistory : ownHistory }
+    private let ownHistory = History()
+    /// The main text.
+    var root: BlockTextView { isPart ? editor?.view ?? self : self }
+    /// Where the caret was before what's being typed in a part, until that's been passed up.
+    private var beforeTyping: Selection?
     private var isLoading = false
     /// The last change may have left paragraphs that don't know what they are.
     private var needsRepair = false
@@ -47,12 +56,27 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     var slash: (start: Int, menu: SlashMenu)?
     /// Where a slash is about to be typed that should open it.
     var slashTyped: Int?
-    weak var host: BlockEditorHost?
+    var host: BlockEditorHost? {
+        get { root.ownHost }
+        set { ownHost = newValue }
+    }
+    private weak var ownHost: BlockEditorHost?
+    /// The blocks on screen as of the last layout, for the host.
+    private(set) var onScreen: [(info: BlockInfo, fragment: BlockFragment, location: Int)] = []
     /// What has the caret instead of the text, such as a cell of a table.
-    weak var field: (any BlockField)? { didSet { if let field { lastField = field } } }
+    var field: (any BlockField)? {
+        get { root.ownField }
+        set { root.ownField = newValue }
+    }
+    private weak var ownField: (any BlockField)? { didSet { if let ownField { ownLastField = ownField } } }
     /// What last had it, for coming back to from a sheet or a menu.
-    private(set) weak var lastField: (any BlockField)?
-    var folded: Set<UUID> = [] { didSet { if folded != oldValue, !isOpening { updateHidden() } } }
+    var lastField: (any BlockField)? { root.ownLastField }
+    private weak var ownLastField: (any BlockField)?
+    var folded: Set<UUID> {
+        get { root.ownFolded }
+        set { root.ownFolded = newValue }
+    }
+    private var ownFolded: Set<UUID> = [] { didSet { if ownFolded != oldValue { foldedChanged(ownFolded.symmetricDifference(oldValue)) } } }
     /// The blocks in folded sections.
     var foldedAway: Set<UUID> = []
     var isOpening = false
@@ -63,16 +87,22 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     var equationEditor: EquationEditor?
     /// What was selected before, which says which way a selection is going.
     private var lastSelected = NSRange()
+    /// Under a link that's just been pasted.
+    weak var offer: BookmarkOffer?
+    /// The cover and icon.
+    private(set) lazy var header = PageHeader(self)
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
 
-    init(_ editor: BlockEditor) {
+    init(_ editor: BlockEditor, in container: PartsView? = nil) {
         self.editor = editor
+        self.container = container
+        isPart = container != nil
         format = editor.format
         super.init(frame: .zero, textContainer: nil)
         delegate = self
-        history.restore = { [weak self] changes, selection in self?.restore(changes, selection) }
-        history.onReplace = { [weak self] in self?.replaced($0, $1, with: $2) }
+        ownHistory.restore = { [weak self] changes, selection, inner in self?.restore(changes, selection, inner) }
+        ownHistory.onReplace = { [weak self] in self?.replaced($0, $1, with: $2) }
         textStorage.delegate = self
         textLayoutManager?.delegate = self
         (textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = self
@@ -109,6 +139,24 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         hint.isAccessibilityElement = false
         addSubview(hint)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: BlockTextView, _) in view.show(view.blocks, keepsHistory: true) }
+        guard isPart else {
+            addSubview(header)
+            return
+        }
+        // As tall as what's in it. The main text does the scrolling, and finding.
+        isScrollEnabled = false
+        alwaysBounceVertical = false
+        keyboardDismissMode = .none
+        isFindInteractionEnabled = false
+        backgroundColor = .clear
+        clipsToBounds = false
+        textContainerInset = .zero
+        accessibilityIdentifier = "part"
+    }
+
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set { super.contentOffset = isPart ? .zero : newValue }
     }
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
@@ -121,12 +169,24 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     // MARK: Reading
 
     var string: NSString { textStorage.string as NSString }
+    /// Containers have theirs in `contents`.
     var blocks: [Block] { BlockText.blocks(in: textStorage) }
 
-    func eachBlock(_ body: (BlockInfo) -> Void) { BlockText.eachBlock(in: textStorage) { info, _ in body(info) } }
+    func eachBlock(_ body: (BlockInfo) -> Void) {
+        BlockText.eachBlock(in: textStorage) { info, _ in
+            body(info)
+            for block in info.contents { body(BlockInfo(block)) }
+        }
+    }
 
     func block(_ id: UUID) -> Block? {
-        BlockText.first(in: textStorage) { info, _ in info.id == id }.flatMap { BlockText.blocks(in: textStorage.attributedSubstring(from: $0.range)).first }
+        var inner: Block?
+        let found = BlockText.first(in: textStorage) { info, _ in
+            if info.id == id { return true }
+            inner = info.contents.first { $0.id == id }
+            return inner != nil
+        }
+        return inner ?? found.flatMap { BlockText.blocks(in: textStorage.attributedSubstring(from: $0.range)).first }
     }
 
     func paragraph(at location: Int) -> NSRange {
@@ -171,11 +231,11 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     func load(_ blocks: [Block]) {
         isLoading = true
-        let text = format.attributed(blocks.isEmpty ? [Block()] : blocks)
+        let blocks = fitting(blocks), text = format.attributed(blocks.isEmpty ? [Block()] : blocks)
         BlockText.renumber(text)
         history.pause { textStorage.setAttributedString(text) }
         isLoading = false
-        history.removeAllActions()
+        if !isPart { history.removeAllActions() }
         selectedRange = NSRange(location: 0, length: 0)
         updateHidden()
         updateOutline()
@@ -185,7 +245,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// Changes to other contents, touching only the blocks that differ, so the page stays where it is.
     func show(_ new: [Block], keepsHistory: Bool = false) {
         closeSlash()
-        let old = blocks, new = new.isEmpty ? [Block()] : new
+        let old = blocks, new = new.isEmpty ? [Block()] : fitting(new)
         func same(_ a: Block, _ b: Block) -> Bool { !keepsHistory && a.id == b.id && a.hasSameContent(as: b) }
         let head = zip(old, new).prefix { same($0, $1) }.count
         let tail = zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { same($0, $1) }.count
@@ -204,7 +264,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         isLoading = false
         select(selection)
         // Steps from before refer to positions that have moved. When only sizes changed, they haven't.
-        if !keepsHistory { history.removeAllActions() }
+        if !keepsHistory, !isPart { history.removeAllActions() }
+        passDown(new)
         updateHidden()
         updateOutline()
         showCaret()
@@ -213,8 +274,11 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// Shows the same blocks in another theme.
     func restyle(_ format: BlockText) {
+        let inner = innerSelection, wasInside = inner != nil && editor?.text.isFirstResponder == true
+        defer { if let inner { place(inner, focus: wasInside) } }
         let top = topBlock, cell = (field as? TableCell).flatMap { cell in cell.table.map { (table: $0.block.id, row: cell.row, column: cell.column, selected: cell.selectedRange) } }
         self.format = format
+        PartHeights.forget()
         backgroundColor = theme.background
         tintColor = theme.accent
         // They were made to match the old one.
@@ -231,7 +295,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         guard let cell else { return }
         // The cell being written in went with its table.
         layoutIfNeeded()
-        guard let table = embedViews[cell.table]?.view as? TableBlockView, table.focus(cell.row, cell.column) else { return }
+        if let outer = container(of: cell.table) { embedViews[outer]?.view.layoutIfNeeded() }
+        guard let holder = editor?.text(holding: cell.table) else { return }
+        holder.layoutIfNeeded()
+        guard let table = holder.embedViews[cell.table]?.view as? TableBlockView, table.focus(cell.row, cell.column) else { return }
         table.cells[cell.row][cell.column].selectedRange = cell.selected
     }
 
@@ -250,6 +317,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         var blocks = BlockText.blocks(in: textStorage.attributedSubstring(from: range))
         let before = selection
         let selection = change(&blocks) ?? before
+        blocks = fitting(blocks)
         if blocks.isEmpty, range.length == string.length { blocks = [Block()] }
         chosen = nil
         history.group(name) {
@@ -258,14 +326,20 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 BlockText.renumber(textStorage)
             }
             select(selection)
+            passDown(blocks)
+            passUp()
         }
         changed()
-        scrollRangeToVisible(selectedRange)
+        showSelection()
     }
 
     /// Changes one block for its view, leaving the caret and the page where they are.
     func change(_ id: UUID, name: String?, joining: String?, _ change: (inout Block) -> Void) {
-        guard let range = range(of: id) else { return }
+        guard let range = range(of: id) else {
+            // It's in a container, and changes by way of that.
+            guard !isPart, let outer = container(of: id) else { return }
+            return self.change(outer, name: name, joining: joining.map { "\(id) \($0)" }) { $0.change(id, change) }
+        }
         let before = BlockText.blocks(in: textStorage.attributedSubstring(from: range))[0]
         var block = before
         change(&block)
@@ -285,6 +359,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             }
             // This can come with every movement of a pen, so nothing is looked for that hasn't moved.
             if !isSameLength { select(selection) } else if selectedRange != selected { selectedRange = selected }
+            passDown([block])
+            passUp()
         }
         changed()
     }
@@ -300,7 +376,9 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         inputDelegate?.textDidChange(self)
     }
 
-    private func restore(_ changes: [(range: NSRange, text: NSAttributedString)], _ selection: NSRange) {
+    private func restore(_ changes: [(range: NSRange, text: NSAttributedString)], _ selection: NSRange, _ inner: Selection?) {
+        let wasWriting = isFirstResponder || editor?.text.isFirstResponder == true
+        editor?.text.closeSlash()
         closeSlash()
         chosen = nil
         rewrite {
@@ -311,17 +389,30 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             }
         }
         selectedRange = editable(selection)
+        for (_, text) in changes { passDown(BlockText.blocks(in: text)) }
         changed()
-        if field == nil { scrollRangeToVisible(selectedRange) }
+        guard field == nil else { return }
+        if let inner { place(inner, focus: wasWriting) } else {
+            // Taken back before its container goes, or the keyboard would go with it.
+            if wasWriting, !isFirstResponder { _ = becomeFirstResponder() } else { editor?.lastText = self }
+            history.moved(inner: nil)
+            scrollRangeToVisible(selectedRange)
+        }
     }
 
     private func changed() {
-        history.settle(selectedRange)
+        if isPart {
+            passUp(typing: beforeTyping)
+            beforeTyping = nil
+            if editor?.text === self { history.settle(inner: selection) }
+        } else {
+            history.settle(selectedRange)
+        }
         updateHidden(afterEditing: true)
         updateOutline()
         showCaret()
         refresh()
-        editor?.changed()
+        if !isPart { editor?.changed() }
     }
 
     /// Catches up with a change to the words or the selection.
@@ -368,6 +459,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// Return and Markdown are dealt with here and not in `shouldChangeTextIn`. Refusing a key there leaves the keyboard
     /// thinking the line never ended, and it goes on to correct words that aren't what it thinks they are.
     override func insertText(_ text: String) {
+        takeFocus()
         var goesAhead = true
         // Return over a selection deletes it first, and both are one step.
         if selectedRange.length > 0, text == "\n" {
@@ -382,6 +474,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     func updateState() {
+        // The system gives up the keyboard while this is being made, before the editor has it.
+        if let editor, editor.view != nil, editor.text !== self { return editor.text.updateState() }
         let range = editable(selectedRange)
         var state = BlockEditor.State()
         var kinds: Set<BlockKind> = [], indents: [Int] = [], colors: Set<BlockColor?> = [], backgrounds: Set<BlockColor?> = []
@@ -436,20 +530,21 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     override func layoutSubviews() {
         fitColumn()
         super.layoutSubviews()
+        if !isPart { header.place() }
         layoutExtras()
         // The keyboard came up: keep the caret in sight.
-        if bounds.height < lastHeight, isFirstResponder { DispatchQueue.main.async { [self] in scrollRangeToVisible(selectedRange) } }
+        if bounds.height < lastHeight, !isPart, let text = editor?.text, text.isFirstResponder { DispatchQueue.main.async { text.showSelection() } }
         lastHeight = bounds.height
     }
 
     /// Sets how wide the lines are.
-    private func fitColumn() {
-        if bounds.width != laidOutWidth, bounds.width > 0 {
+    func fitColumn(afresh: Bool = false) {
+        if afresh || bounds.width != laidOutWidth, bounds.width > 0, !isPart {
             laidOutWidth = bounds.width
             // Room on the left for the handle that moves a block.
             let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
-            textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
+            textContainerInset = UIEdgeInsets(top: header.measure(bounds.width).words, left: left + spare, bottom: 28, right: right + spare)
         }
     }
 
@@ -462,7 +557,19 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The blocks on screen, with their fragments.
     func visibleBlocks() -> [(info: BlockInfo, fragment: BlockFragment, location: Int)] {
-        guard let manager = textLayoutManager, let viewport = manager.textViewportLayoutController.viewportRange else { return [] }
+        guard let manager = textLayoutManager else { return [] }
+        if isPart {
+            // All of it, as nothing says when more of a part scrolls into sight.
+            var result: [(BlockInfo, BlockFragment, Int)] = []
+            manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
+                if let fragment = fragment as? BlockFragment, let info = fragment.info {
+                    result.append((info, fragment, manager.offset(from: manager.documentRange.location, to: fragment.rangeInElement.location)))
+                }
+                return true
+            }
+            return result
+        }
+        guard let viewport = manager.textViewportLayoutController.viewportRange else { return [] }
         let bottom = bounds.maxY - textContainerInset.top + 200
         var result: [(BlockInfo, BlockFragment, Int)] = []
         manager.enumerateTextLayoutFragments(from: viewport.location, options: []) { fragment in
@@ -487,6 +594,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         guard let editor else { return }
         var embeds: Set<UUID> = [], boxes: Set<UUID> = [], headings: Set<UUID> = [], callouts: Set<UUID> = []
         let visible = visibleBlocks(), caret = editable(selectedRange), touched = [caret.location, NSMaxRange(caret)].map { self.info(at: $0).id }
+        onScreen = visible
         // The text isn't always laid out yet the first time round, and nothing says when it is.
         if visible.isEmpty, bounds.height > 0, window != nil { DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() } }
         for (info, fragment, location) in visible {
@@ -505,7 +613,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 embedViews[info.id] = (view, block)
                 let width = textContainer.size.width - BlockTheme.inset(info.kind, indent: info.indent)
                 view.frame = CGRect(x: textContainerInset.left + BlockTheme.inset(info.kind, indent: info.indent), y: frame(of: fragment).minY,
-                                    width: width, height: embed.height(block, width: width, theme: theme))
+                                    width: width, height: format.height(of: block, width: width))
                 view.isHidden = false
                 (view as? ImageBlockView)?.isChosen = isFirstResponder && field == nil && touched.contains(info.id)
             } else if info.kind == .todo, let marker = fragment.markerRect() {
@@ -535,7 +643,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         for (id, entry) in embedViews where !embeds.contains(id) {
             // Kept while it might scroll back, unless the block has gone.
             entry.view.isHidden = true
-            if embedViews.count > 40 || range(of: id) == nil {
+            if (embedViews.count > 40 && !holdsCaret(entry.view)) || range(of: id) == nil {
                 entry.view.removeFromSuperview()
                 embedViews[id] = nil
             }
@@ -550,7 +658,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         }
         removeIcons(except: callouts)
         layoutHint()
-        host?.layoutOverlay(visible)
+        layoutOffer()
+        host?.layoutOverlay()
     }
 
     private func makeCheckbox(_ id: UUID) -> UIButton {
@@ -576,25 +685,39 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// The embed under a point, if it deals with touches itself.
     func embed(at point: CGPoint) -> UIView? {
-        embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
+        if !isPart, header.takes(point) { return header }
+        return embedViews.values.first { !$0.view.isHidden && $0.view.isUserInteractionEnabled && $0.view.frame.contains(point) && $0.view.point(inside: convert(point, to: $0.view), with: nil) }?.view
     }
 
     /// Puts the caret in an embed, such as a table.
     @discardableResult
     func focus(embed id: UUID) -> Bool {
+        if !isPart, let text = editor?.text(holding: id), text !== self { return text.focus(embed: id) }
         layoutIfNeeded()
         guard let (view, block) = embedViews[id] else { return false }
         return format.embed(block.kind).focus(view)
     }
 
     /// From an embed back to the words above or below it.
-    func leave(_ id: UUID, up: Bool) {
-        guard let range = range(of: id) else { return }
+    /// - Parameter x: Where the caret was across the page, to carry straight on up or down.
+    func leave(_ id: UUID, up: Bool, x: CGFloat? = nil) {
+        guard let range = range(of: id) else {
+            if !isPart, let text = editor?.text(holding: id), text !== self { text.leave(id, up: up) }
+            return
+        }
+        let next = up ? range.location - 1 : NSMaxRange(range)
+        if next >= 0, next < string.length, case let info = info(at: next), info.kind.isContainer, let parts = embedViews[info.id]?.view as? PartsView {
+            parts.focus(atEnd: up, nearest: x)
+            return
+        }
         _ = becomeFirstResponder()
-        if up, range.location > 0 {
-            selectedRange = NSRange(location: range.location - 1, length: 0)
-        } else if !up, NSMaxRange(range) < string.length {
-            selectedRange = NSRange(location: NSMaxRange(range), length: 0)
+        if next >= 0, next < string.length {
+            selectedRange = NSRange(location: next, length: 0)
+            let line = caretRect(for: selectedTextRange?.start ?? beginningOfDocument)
+            if let x, let position = closestPosition(to: CGPoint(x: textContainerInset.left + x, y: line.midY)) {
+                let index = offset(from: beginningOfDocument, to: position)
+                if NSLocationInRange(index, paragraph(at: next)) { selectedRange = NSRange(location: index, length: 0) }
+            }
         } else {
             edit(range) { blocks in
                 let new = Block()
@@ -602,16 +725,19 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 return Selection(new.id, 0)
             }
         }
-        scrollRangeToVisible(selectedRange)
+        showSelection()
     }
 
-    func delete(_ id: UUID) { if let range = range(of: id) { delete(blocks: range) } }
+    func delete(_ id: UUID) {
+        if let range = range(of: id) { delete(blocks: range) } else if !isPart, let text = editor?.text(holding: id), text !== self { text.delete(id) }
+    }
 
     private func layoutHint() {
         let range = paragraph(at: selectedRange.location), info = info(at: selectedRange.location)
         let isAlone = string.length <= 1
         let words: String? = switch info.kind {
         case .heading1, .heading2, .heading3, .heading4: BlockCommand.turnInto(info.kind).title
+        case .paragraph where isPart: isFirstResponder ? "Press /" : "Empty"
         case .paragraph: isAlone ? "Write, or press / for blocks" : "Press / for blocks"
         case .todo: "To do"
         case .quote, .callout, .code, .bullet, .numbered: nil
@@ -634,13 +760,32 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     override func becomeFirstResponder() -> Bool {
         defer { refresh() }
-        lastField = nil
-        return super.becomeFirstResponder()
+        root.header.cover.isMoving = false
+        root.ownLastField = nil
+        guard super.becomeFirstResponder() else { return false }
+        takeFocus()
+        container?.caretChanged()
+        return true
+    }
+
+    /// Commands act here from now on.
+    func takeFocus() {
+        guard let editor, editor.text !== self else { return }
+        editor.lastText = self
+        if isPart {
+            if let id = container?.block.id { root.select(.init(id, 1)) }
+            history.moved(inner: selection)
+        } else {
+            history.moved(inner: nil)
+        }
     }
 
     override func resignFirstResponder() -> Bool {
         closeSlash()
-        defer { refresh() }
+        defer {
+            refresh()
+            container?.caretChanged()
+        }
         return super.resignFirstResponder()
     }
 }
@@ -663,7 +808,7 @@ extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
     }
 
     func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int) {
-        history.record(storage, isComposing: markedTextRange != nil)
+        if !isPart { history.record(storage, isComposing: markedTextRange != nil) } else if !isLoading, mask.contains(.editedCharacters), beforeTyping == nil { beforeTyping = history.inner ?? selection }
     }
 
     /// Deleting a whole word or line can join an image to the words beside it.
@@ -694,6 +839,11 @@ extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
         mendEquations()
         var seen: Set<UUID> = [], fixes: [(NSRange, BlockInfo)] = []
         BlockText.eachBlock(in: textStorage) { info, range in
+            if info.kind.isContainer, seen.contains(info.id) {
+                let copy = info.block(RichText()).renewed()
+                fixes.append((range, BlockInfo(copy)))
+                return
+            }
             var fixed = info
             if !seen.insert(info.id).inserted || textStorage.attribute(.block, at: NSMaxRange(range) - 1, effectiveRange: nil) == nil {
                 fixed.id = UUID()
@@ -730,7 +880,12 @@ extension BlockTextView: UITextViewDelegate {
         let allowed = aroundEquations(editable(selectedRange), from: lastSelected)
         if allowed != selectedRange, markedTextRange == nil { selectedRange = allowed }
         if selectedRange.length == 0 { showCaret() }
-        history.moved(selectedRange)
+        if !isPart {
+            history.moved(selectedRange)
+        } else if editor?.text === self, beforeTyping == nil {
+            history.moved(inner: selection)
+            if isFirstResponder { showSelection() }
+        }
         refresh()
         followSlash()
     }

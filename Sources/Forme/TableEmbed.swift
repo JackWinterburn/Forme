@@ -296,7 +296,10 @@ final class TableBlockView: UIView, EmbedOptions {
     }
 
     /// Back to the words above or below.
-    func leave(up: Bool) { editor?.view.leave(block.id, up: up) }
+    func leave(up: Bool) { text?.leave(block.id, up: up) }
+
+    /// The text it's in, which may be a column's.
+    var text: BlockTextView? { enclosingText ?? editor?.view }
 
     // MARK: Changing
 
@@ -314,7 +317,7 @@ final class TableBlockView: UIView, EmbedOptions {
         editor?.change(block.id, name: name) { $0.table = table }
         // Shown now, not at the next layout, so a new cell is there to put the caret in.
         if let block = editor?.block(block.id) { show(block) }
-        editor?.view.layoutIfNeeded()
+        text?.layoutIfNeeded()
         layoutIfNeeded()
     }
 }
@@ -349,7 +352,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
     override var undoManager: UndoManager? { editor?.view.history }
-    var view: BlockTextView? { editor?.view }
+    var view: BlockTextView? { enclosingText ?? editor?.view }
 
     // MARK: What it belongs to
 
@@ -459,6 +462,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
         view?.field = self
+        view?.takeFocus()
         if let home { view?.select(.init(home, 1)) }
         view?.refresh()
         return true
@@ -473,7 +477,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
 
     func keepInSight() {
         superview.flatMap { $0 as? UIScrollView }?.scrollRectToVisible(frame, animated: false)
-        guard let view, let start = selectedTextRange?.end else { return }
+        guard let view = view?.root, let start = selectedTextRange?.end else { return }
         let caret = caretRect(for: start)
         if caret.minY.isFinite { view.scrollRectToVisible(convert(caret.insetBy(dx: 0, dy: -12), to: view), animated: false) }
     }

@@ -103,6 +103,32 @@ struct EquationTests {
         typist.check()
     }
 
+    @Test func workInColumns() throws {
+        var columns = Block.columns(2)
+        let equation = Block.equation("x"), words = Block()
+        columns.setContents([words, equation], of: columns.parts[0].id)
+        let typist = Typist(BlockTree.flatten([columns, Block()]))
+        typist.window.makeKeyAndVisible()
+        for _ in 0..<3 { typist.view.setNeedsLayout(); typist.view.host?.layoutIfNeeded(); typist.view.layoutIfNeeded(); typist.view.partTexts.forEach { $0.container?.layoutIfNeeded(); $0.layoutIfNeeded() } }
+        let part = try #require(typist.editor.text(holding: equation.id))
+        #expect(part.isPart && part.becomeFirstResponder())
+        part.select(.init(words.id, 0))
+        for character in "a $y_1$".map(String.init) where part.textView(part, shouldChangeTextIn: part.selectedRange, replacementText: character) { part.insertText(character) }
+        #expect(typist.editor.block(words.id)?.text.runs.compactMap(\.equations) == [["y_1"]])
+        #expect(typist.editor.document.blocks.contains { $0.text.plain == "a $y_1$" })
+        part.layoutIfNeeded()
+        let view = try #require(part.embedViews[equation.id]?.view as? EquationBlockView)
+        view.edit()
+        let editor = try #require(part.equationEditor)
+        editor.loadViewIfNeeded()
+        editor.field.text = "z"
+        editor.finish()
+        #expect(typist.editor.block(equation.id)?.text.plain == "z")
+        #expect(WordCount(typist.view.blocks).words == 1)
+        typist.editor.run(.undo)
+        #expect(typist.editor.block(equation.id)?.text.plain == "x")
+    }
+
     // MARK: Within a line
 
     @Test func typingDollarsMakesAFormula() {

@@ -56,10 +56,20 @@ public final class BlockEditor {
     @ObservationIgnored public var linkSchemes: Set<String> = ["http", "https", "mailto", "tel"]
     /// Your app's own entries in the slash menu.
     @ObservationIgnored public var inserts: [BlockInsert] = []
+    /// Whether an empty document, or a pointer above the words, brings up buttons to add an icon and a cover. They can be
+    /// changed and removed either way.
+    @ObservationIgnored public var offersHeader = false { didSet { if offersHeader != oldValue { view.setNeedsLayout() } } }
+    /// Your app's ways to choose a picture for the cover. Keep its file as you would an image's, then set `cover`.
+    @ObservationIgnored public var coverSources: [BlockInsert] = []
+    /// Someone wants to change a template button. Show a `TemplateEditor`, or leave this out to have it shown for you.
+    @ObservationIgnored public var onEditTemplate: ((TemplateDraft) -> Void)?
     /// Your app's own entries in the menu beside a block.
     @ObservationIgnored public var blockActions: [BlockAction] = []
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
+
+    /// What bookmarks and attached files need from your app.
+    @ObservationIgnored public let media = BlockMedia()
 
     /// While an embed's view has a menu open. The system would give the text the focus then, as if someone had gone back to writing.
     @ObservationIgnored public var keepsFocusAway = false
@@ -74,7 +84,14 @@ public final class BlockEditor {
     @ObservationIgnored private let device: String
     @ObservationIgnored private var saved: BlockDocument
     @ObservationIgnored private var isStale = false
+    /// The main text.
     @ObservationIgnored private(set) var view: BlockTextView!
+    /// The text that has the caret, or last had it, if that's a part of a container.
+    @ObservationIgnored weak var lastText: BlockTextView?
+    /// Where commands act.
+    var text: BlockTextView { lastText.flatMap { $0.isDescendant(of: view) ? $0 : nil } ?? view }
+    /// The text a block is in, if it has a view.
+    func text(holding id: UUID) -> BlockTextView? { view.range(of: id) != nil ? view : view.partTexts.first { $0.range(of: id) != nil } }
 
     /// - Parameters:
     ///   - device: A short name that is always the same on this device and never the same on another. Merging relies on it.
@@ -85,7 +102,9 @@ public final class BlockEditor {
         saved = document
         settings = document.settings
         format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
+        format.isFolded = { [weak self] id in self?.view?.folded.contains(id) == true }
         view = BlockTextView(self)
+        media.attach(self)
         view.load(document.blocks)
     }
 
@@ -106,12 +125,14 @@ public final class BlockEditor {
         let merged = BlockDocument.merge(mine, other)
         guard merged != mine else { return }
         saved = merged
-        if settings != merged.settings {
-            settings = merged.settings
-            restyle()
+        if settings != merged.settings { settingsChanged() }
+        let shown = BlockTree.nest(merged.blocks)
+        if !BlockTextView.same(shown.isEmpty ? [Block()] : shown, view.blocks) {
+            // The words with the caret may be in another text now.
+            let inner = view.innerSelection, wasWriting = text.isFirstResponder
+            view.show(shown)
+            if let inner, wasWriting || lastText == nil { view.place(inner, focus: wasWriting) }
         }
-        let same = merged.blocks.count == mine.blocks.count && zip(merged.blocks, mine.blocks).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }
-        if !same { view.show(merged.blocks) }
         // Showing them isn't a change made here.
         isStale = false
     }
@@ -126,9 +147,15 @@ public final class BlockEditor {
 
     private func put(_ key: String, _ value: JSONValue?) {
         guard saved.set(key, to: value, by: device) else { return }
-        settings = saved.settings
-        restyle()
+        settingsChanged()
         onChange?()
+    }
+
+    private func settingsChanged() {
+        let before = settings
+        settings = saved.settings
+        if settings.differsBelowHeader(from: before) { restyle() }
+        view.headerChanged()
     }
 
     private func restyle() {
@@ -140,14 +167,14 @@ public final class BlockEditor {
         var field = view.field
         // Choosing one can take the keyboard from a table's cell, which is still where it belongs.
         if case .color = command { field = field ?? view.lastField }
-        if field?.run(command) != true { view.run(command) }
+        if field?.run(command) != true { text.run(command) }
     }
 
     /// Puts blocks in at the caret.
-    public func insert(_ blocks: [Block]) { view.insert(blocks) }
+    public func insert(_ blocks: [Block]) { text.insert(blocks) }
 
     /// Puts linked words in at the caret, or makes a link of the words selected.
-    public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { view.insertLink(address, title: title) } }
+    public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { text.insertLink(address, title: title) } }
 
     public func block(_ id: UUID) -> Block? { view.block(id) }
 
@@ -157,10 +184,11 @@ public final class BlockEditor {
     /// Puts a link on the clipboard. Pasted into a document it's the title, leading to the address.
     public func copyLink(_ address: String, title: String) { BlockTextView.copy(link: address, title: title) }
 
-    /// How many blocks have this source, such as the original of an image and its copies.
+    /// How many blocks have this source, such as the original of an image and its copies. Those a template button would add count
+    /// too.
     public func count(ofSource source: String) -> Int {
         var count = 0
-        view.eachBlock { if $0.props["source"]?.string == source { count += 1 } }
+        view.eachBlock { info in count += info.block(RichText()).sources.count { $0 == source } }
         return count
     }
 
@@ -188,7 +216,7 @@ public final class BlockEditor {
 
     /// The headings, in order.
     public var headings: [Heading] {
-        view.blocks.compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
+        BlockTree.flatten(view.blocks).compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
     }
 
     /// Whether there's a table of contents in the document. Put one in with `insert([Block(.contents)])`.
@@ -211,7 +239,7 @@ public final class BlockEditor {
 
     /// Puts an image after the block with the caret, or in its place if it's empty.
     public func insertImage(_ source: String, size: CGSize) {
-        view.insert([.image(source, width: size.width, height: size.height)])
+        text.insert([.image(source, width: size.width, height: size.height)])
     }
 
     /// Puts another picture in an image's place, with the same caption, alignment and share of the column.
@@ -225,10 +253,10 @@ public final class BlockEditor {
     }
 
     /// Reads Markdown in at the caret.
-    public func insert(markdown: String) { view.insert(markdown: markdown) }
+    public func insert(markdown: String) { text.insert(markdown: markdown) }
 
     /// Puts the caret back where it was, in the text or in a table.
-    public func focus() { _ = (view.lastField ?? view).becomeFirstResponder() }
+    public func focus() { _ = (view.lastField ?? text).becomeFirstResponder() }
     public func endEditing() {
         view.endEditing(true)
         _ = view.resignFirstResponder()

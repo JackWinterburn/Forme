@@ -162,7 +162,7 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
         } else if let field = caption {
             caption = nil
             // Undone while it was being written.
-            if field.isFirstResponder { _ = editor?.view.becomeFirstResponder() }
+            if field.isFirstResponder { _ = (enclosingText ?? editor?.view)?.becomeFirstResponder() }
             field.removeFromSuperview()
         }
         showTools()
@@ -243,7 +243,7 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
 
     /// Puts the caret beside it, so what's done with the keyboard is done to the image.
     @objc func choose() {
-        guard let view = editor?.view else { return }
+        guard let view = enclosingText ?? editor?.view else { return }
         _ = view.becomeFirstResponder()
         view.select(.init(block.id, 1))
     }
@@ -299,6 +299,7 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
             editor?.change(block.id, name: "Add Caption") { $0.caption = RichText() }
             if let block = editor?.block(block.id) { show(block) }
             editor?.view.layoutIfNeeded()
+            enclosingText?.layoutIfNeeded()
             layoutIfNeeded()
         }
         guard let caption, caption.becomeFirstResponder() else { return false }

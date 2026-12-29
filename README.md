@@ -8,12 +8,17 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
+- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers, images, web bookmarks and files
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
 - **Page style:** a serif or monospaced font, smaller text and full width, for each document
+- **Icon and cover:** an emoji and a colour or picture at the top of a document
+- **Template buttons:** press one to add a copy of the blocks it holds
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
+- **Columns:** drag a block to the side of another, or choose "2 columns" from the `/` menu. Drag the gap to change the widths. On a narrow screen they go one under another.
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
+- **Bookmarks:** a link as a card, with the page's title, description and picture
+- **Files:** any file, opened with Quick Look. PDFs can be read in place, and audio and video played there.
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
 - **Equations:** LaTeX maths, on a line of its own or among the words, with nothing to download
 - **Folding:** a heading can hide everything beneath it
@@ -49,6 +54,8 @@ struct Page: View {
 
 **Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name. To offer **Replace**, set `onReplaceImage` and call `replaceImage`.
 
+**Bookmarks and files.** `editor.media` holds what these need from your app, and `BlockInsert.bookmark`, `.file`, `.pdf` and `.recording` go in `editor.inserts` to offer them. Forme never uses the network: set `lookUp` to fetch a page's details, which is called only when someone makes or refreshes a bookmark. Set `choose` to show a picker, `take` for files dropped or pasted, and `copy` for large ones pasted from another document. Keep the file, describe it with `AttachedFile.reading`, and call `insertFiles`. Call `stop` when the document closes. `state` says whether a file has arrived, and `filesChanged` has it looked at again.
+
 **Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
 
 **Contents.** With room beside the words, the headings are listed at the edge of the window. Set `floatsContents` to false to leave them out, or the document's own setting `floatingContents` for one document. `insert([Block(.contents)])` puts a table of contents in the text.
@@ -58,6 +65,10 @@ struct Page: View {
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 
 **Page style.** `editor.pageStyle` is the document's font, size and width. To start new documents with one, use `document.set(style, by: device)`.
+
+**Icon and cover.** Set `offersHeader` to offer them above the words, and `coverSources` for your ways to choose a picture. Keep the file, then set `editor.cover`. `chooseIcon()` and `chooseCover()` open the choices from a menu of yours.
+
+**Template buttons.** Forme shows a sheet to change one. To have images in them, set `onEditTemplate` and show a `TemplateEditor` yourself.
 
 **Counting.** `editor.wordCount` and `editor.selectionWordCount` give words, characters and a rough reading time. They read everything, so ask when a menu opens and not with each change. A SwiftUI menu that reads `editor.revision` counts afresh each time it opens.
 

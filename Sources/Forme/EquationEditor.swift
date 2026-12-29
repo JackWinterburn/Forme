@@ -142,13 +142,15 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
 
     /// Beside the formula where there's room, and over the keyboard on a phone.
     func open(from presenter: UIViewController, over source: UIView, at rect: CGRect) {
-        if source.bounds.width < 560 {
+        // The window's, as the text can be a narrow column in a wide one.
+        let width = source.window?.bounds.width ?? source.bounds.width
+        if width < 560 {
             modalPresentationStyle = .pageSheet
             sheetPresentationController?.detents = [.custom { [weak self] _ in self.map { max($0.preferredContentSize.height, 180) } }]
             sheetPresentationController?.preferredCornerRadius = 20
             sheetPresentationController?.delegate = self
             // On a sheet it's the width of the screen, whatever it would rather be.
-            view.frame.size.width = source.bounds.width
+            view.frame.size.width = width
         } else {
             modalPresentationStyle = .popover
             view.frame.size.width = Self.width

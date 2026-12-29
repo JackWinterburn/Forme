@@ -144,7 +144,7 @@ final class EquationBlockView: UIView, EmbedOptions, UIPointerInteractionDelegat
     }
 
     @objc private func tapped() { edit() }
-    func edit() { editor?.view.editEquation(block.id) }
+    func edit() { (enclosingText ?? editor?.view)?.editEquation(block.id) }
 
     override func accessibilityActivate() -> Bool {
         edit()
