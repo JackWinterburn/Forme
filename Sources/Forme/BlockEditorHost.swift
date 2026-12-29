@@ -209,11 +209,15 @@ final class BlockEditorHost: UIView {
         if NSIntersectionRange(whole, text.selectedRange).length == 0, !NSLocationInRange(text.selectedRange.location, range) {
             text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         }
-        menuButton.menu = options(handled, range)
+        menuButton.menu = options(handled, range, whole)
         menuButton.performPrimaryAction()
     }
 
     func options(_ handled: UUID, _ range: NSRange) -> UIMenu {
+        options(handled, range, range)
+    }
+
+    private func options(_ handled: UUID, _ range: NSRange, _ whole: NSRange) -> UIMenu {
         func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
             var on = false
             if case .turnInto(let kind) = command { on = text.editor?.state.kind == kind }
@@ -227,7 +231,7 @@ final class BlockEditorHost: UIView {
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
         let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak self] _ in self?.text.chooseIcon(handled) }] : []
-        return UIMenu(children: (isText ? [kinds] : []) + [text.colorMenu()] + callout + fold + text.appActions(handledRange ?? range) + [
+        return UIMenu(children: (isText ? [kinds] : []) + [text.colorMenu()] + callout + fold + text.appActions(whole) + [
             UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
         ] + columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) } + [
             UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
