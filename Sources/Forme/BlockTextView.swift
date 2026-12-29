@@ -50,6 +50,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     var checkboxes: [UUID: UIButton] = [:]
     let hint = UILabel()
     private var laidOutWidth: CGFloat = 0
+    /// What to keep where it is if the width changes.
+    private var mark: Mark?
+    /// How far down the page was, for when that's no line.
+    private var scrolled: CGFloat = 0
     private var lastHeight: CGFloat = 0
     private var topInset: CGFloat = 0
     /// The menu that narrows with what's typed at the caret, while there is one.
@@ -593,14 +597,67 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     // MARK: Layout
 
     override func layoutSubviews() {
+        let isResized = laidOutWidth > 0 && bounds.width != laidOutWidth
         fitColumn()
         super.layoutSubviews()
         measure()
-        if !isPart { header.place() }
+        if !isPart {
+            if isResized { hold() }
+            (mark, scrolled) = (marked(), contentOffset.y + adjustedContentInset.top)
+            header.place()
+        }
         layoutExtras()
         // The keyboard came up: keep the caret in sight.
         if bounds.height < lastHeight, !isPart, let text = editor?.text, text.isFirstResponder { DispatchQueue.main.async { text.showSelection() } }
         lastHeight = bounds.height
+    }
+
+    /// A line of the page, and how far down the window it is.
+    struct Mark {
+        var character: Int
+        /// How far down the line, from 0 to 1. A picture or a table is one line.
+        var part: CGFloat
+        var y: CGFloat
+    }
+
+    /// The caret's line if it's in sight, or the first one that's whole. Nil when the page's cover or icon is still in view above it.
+    private func marked() -> Mark? {
+        guard let manager = textLayoutManager, bounds.height > 0 else { return nil }
+        let first = contentOffset.y + adjustedContentInset.top, last = contentOffset.y + bounds.height - adjustedContentInset.bottom
+        guard first > textContainerInset.top else { return nil }
+        let caret = isFirstResponder ? selectedTextRange.map { spot(of: $0.end).midY }.flatMap { $0 > first && $0 < last ? $0 : nil } : nil
+        let y = (caret ?? first) - textContainerInset.top
+        guard let start = manager.textLayoutFragment(for: CGPoint(x: textContainer.size.width / 2, y: y)) else { return nil }
+        var mark: Mark?
+        manager.enumerateTextLayoutFragments(from: start.rangeInElement.location, options: []) { fragment in
+            for line in fragment.textLineFragments {
+                let top = fragment.layoutFragmentFrame.minY + line.typographicBounds.minY, height = max(line.typographicBounds.height, 1)
+                // Waiting for a whole picture or table could mean waiting for the end of the page.
+                guard top > y - 1 || top + height > y && (caret != nil || height > 60) else { continue }
+                let part = min(max((y - top) / height, 0), 1), from = manager.offset(from: manager.documentRange.location, to: fragment.rangeInElement.location)
+                mark = Mark(character: from + line.characterRange.location, part: part, y: top + height * part + self.textContainerInset.top - self.contentOffset.y)
+                return false
+            }
+            return true
+        }
+        return mark
+    }
+
+    /// Scrolls to put a line back where it was. The words wrap differently in another width, so what was being read would be
+    /// somewhere else entirely, and the system moves the page as well.
+    private func hold() {
+        let top = -adjustedContentInset.top, lowest = max(contentSize.height + adjustedContentInset.bottom - bounds.height, top)
+        let y = mark.flatMap(height).map { $0 - (mark?.y ?? 0) } ?? top + scrolled
+        setContentOffset(CGPoint(x: contentOffset.x, y: min(max(y, top), lowest)), animated: false)
+    }
+
+    /// How far down the page a line is now.
+    private func height(of mark: Mark) -> CGFloat? {
+        guard let manager = textLayoutManager, let place = manager.location(manager.documentRange.location, offsetBy: min(mark.character, max(string.length - 1, 0))),
+              let fragment = manager.textLayoutFragment(for: place), let last = fragment.textLineFragments.last else { return nil }
+        let character = manager.offset(from: fragment.rangeInElement.location, to: place)
+        let line = fragment.textLineFragments.first { NSMaxRange($0.characterRange) > character } ?? last
+        return textContainerInset.top + fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.typographicBounds.height * mark.part
     }
 
     /// Finds out how tall the page is. For what it hasn't laid out the text system goes by the number of letters, and an embed

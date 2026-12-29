@@ -57,7 +57,7 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
         // Behind the scroll bar.
         layer.zPosition = -1
-        for view in [cover, icon, addIcon, addCover] { addSubview(view) }
+        for view in [cover.beyond, cover, icon, addIcon, addCover] { addSubview(view) }
         icon.titleLabel?.font = .systemFont(ofSize: 52)
         icon.isPointerInteractionEnabled = true
         icon.accessibilityLabel = "Page icon"
@@ -76,7 +76,7 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
 
     /// Only what's in it takes touches.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        subviews.contains { !$0.isHidden && $0.alpha > 0 && $0.point(inside: convert(point, to: $0), with: event) }
+        subviews.contains { !$0.isHidden && $0.alpha > 0 && $0.isUserInteractionEnabled && $0.point(inside: convert(point, to: $0), with: event) }
     }
 
     /// Whether a point in the text is on something here.
@@ -99,13 +99,20 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
         let above = text.adjustedContentInset.top, settings = editor.settings
         let place = CGRect(x: 0, y: -above, width: text.bounds.width, height: above + layout.words)
         if frame != place { frame = place }
+        // Lets the cover carry on past the side, where the page is as tall as the window and nothing could show above or below it.
+        let clips = text.window.map { text.bounds.height < $0.bounds.height } ?? true
+        if text.clipsToBounds != clips { text.clipsToBounds = clips }
 
         cover.isHidden = settings.cover == nil
+        cover.beyond.isHidden = cover.isHidden
         // Pulled down further than the top, it grows to fill the gap.
         let stretch = max(-text.contentOffset.y - above, 0)
         let band = CGRect(x: 0, y: -stretch, width: place.width, height: above + layout.cover + stretch)
         if !cover.isHidden {
-            if cover.frame != band { cover.frame = band }
+            if cover.frame != band {
+                cover.frame = band
+                cover.beyond.frame = band.offsetBy(dx: band.width, dy: 0)
+            }
             cover.covered = above + stretch
             cover.show(settings.cover, url: settings.cover?.source.flatMap(editor.image), theme: editor.theme)
         } else {

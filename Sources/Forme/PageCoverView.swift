@@ -45,6 +45,11 @@ final class CoverView: UIView {
     /// Dragging moves the picture.
     var isMoving = false { didSet { if isMoving != oldValue { movingChanged() } } }
 
+    /// Carries on from the right side of the band, beyond the page. It's seen only while the page slides along to make room for
+    /// something beside it, when it would otherwise stop short of the window.
+    let beyond = UIView()
+    private let reflection = UIImageView()
+
     private(set) var cover: PageCover?
     private var theme = BlockTheme()
     private var shown: URL?
@@ -57,6 +62,10 @@ final class CoverView: UIView {
     init() {
         super.init(frame: .zero)
         clipsToBounds = true
+        beyond.clipsToBounds = true
+        beyond.isUserInteractionEnabled = false
+        beyond.addSubview(reflection)
+        reflection.transform = CGAffineTransform(scaleX: -1, y: 1)
         gradient.startPoint = CGPoint(x: 0, y: 0.5)
         gradient.endPoint = CGPoint(x: 1, y: 0.5)
         layer.addSublayer(gradient)
@@ -143,12 +152,14 @@ final class CoverView: UIView {
         defer { CATransaction.commit() }
         guard case .colors(let colors)? = cover else {
             gradient.isHidden = true
-            return backgroundColor = .secondarySystemFill
+            backgroundColor = .secondarySystemFill
+            return beyond.backgroundColor = backgroundColor
         }
         let shades = colors.map { theme.background($0).resolvedColor(with: traitCollection).cgColor }
         gradient.isHidden = shades.count < 2
         gradient.colors = shades
         backgroundColor = theme.background(colors[0])
+        beyond.backgroundColor = theme.background(colors[colors.count - 1])
     }
 
     override func layoutSubviews() {
@@ -157,7 +168,12 @@ final class CoverView: UIView {
         CATransaction.setDisableActions(true)
         gradient.frame = bounds
         CATransaction.commit()
-        if let image = picture.image { picture.frame = PageCover.fill(image.size, bounds, position: position) }
+        reflection.image = picture.image
+        if let image = picture.image {
+            picture.frame = PageCover.fill(image.size, bounds, position: position)
+            // The same picture turned over, so the two meet without a seam.
+            reflection.frame = picture.frame.offsetBy(dx: bounds.width - 2 * picture.frame.minX - picture.frame.width, dy: 0)
+        }
         let clear = bounds.inset(by: UIEdgeInsets(top: min(covered, bounds.height), left: 0, bottom: 0, right: 0))
         message.frame = clear.insetBy(dx: 12, dy: 0)
         let size = hint.sizeThatFits(clear.size), button = done.sizeThatFits(clear.size)
