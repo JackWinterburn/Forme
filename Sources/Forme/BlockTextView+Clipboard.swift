@@ -23,12 +23,13 @@ extension BlockTextView {
 
     func copy(blocks: [Block]) {
         guard !blocks.isEmpty else { return }
+        let list = BlockTree.flatten(blocks)
         var item: [String: Any] = [UTType.html.identifier: HTML.write(blocks)]
         // Plain words for a single block, Markdown for more, which keeps lists and headings readable anywhere.
         item[UTType.utf8PlainText.identifier] = blocks.count == 1 && blocks[0].kind.isText ? blocks[0].text.plain : Markdown.write(blocks)
-        if let data = try? JSONEncoder().encode(blocks) { item[Self.blocksType] = data }
+        if let data = try? JSONEncoder().encode(list) { item[Self.blocksType] = data }
         // Another document has its own images, so take these along.
-        let files = blocks.compactMap(\.source).reduce(into: [String: Data]()) { files, source in
+        let files = list.compactMap(\.source).reduce(into: [String: Data]()) { files, source in
             if let url = editor?.image(source), url.isFileURL { files[source] = try? Data(contentsOf: url) }
         }
         if !files.isEmpty, let data = try? JSONEncoder().encode(files) { item[Self.filesType] = data }

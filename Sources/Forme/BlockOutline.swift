@@ -12,16 +12,25 @@ public final class BlockOutline {
     public private(set) var revision = 0
     /// Where each starts in the text.
     private var starts: [Int] = []
-    /// The blocks made from it.
+    /// The blocks made from it, those in columns included.
     private(set) var readers: [BlockInfo] = []
+    /// The same, but with the columns in place of what's in them.
+    private(set) var holders: [BlockInfo] = []
 
     /// Reads them from the text afresh. False if they are the same as before.
     @discardableResult
     func read(_ text: NSAttributedString, readers kinds: Set<BlockKind>) -> Bool {
         var found: [BlockHeading] = []
-        (starts, readers) = ([], [])
+        (starts, readers, holders) = ([], [], [])
         BlockText.eachBlock(in: text) { info, range in
             if kinds.contains(info.kind) { readers.append(info) }
+            let inner = info.contents.filter { kinds.contains($0.kind) }
+            readers += inner.map(BlockInfo.init)
+            if kinds.contains(info.kind) || !inner.isEmpty { holders.append(info) }
+            for heading in info.contents.listedHeadings {
+                found.append(heading)
+                starts.append(range.location)
+            }
             guard let level = info.kind.headingLevel, info.props["isTitle"]?.bool != true else { return }
             let words = BlockText.richText(text, in: NSRange(location: range.location, length: range.length - 1)).plain
             guard let heading = BlockHeading(id: info.id, level: level, title: words).listed else { return }
@@ -59,13 +68,28 @@ extension BlockTextView {
     func replaced(_ location: Int, _ old: NSAttributedString, with new: NSAttributedString) {
         if !hollowsAreStale, concernsToggles(old, new) { hollowsAreStale = true }
         guard !outlineIsStale else { return }
+        // Typing in a column changes the whole of the columns, as far as this text knows.
+        if let before = container(old), let after = container(new), before.id == after.id, listed(before) == listed(after) { return }
         if concernsOutline(old) || concernsOutline(new) { outlineIsStale = true } else { format.outline.shift(from: location + old.length, by: new.length - old.length) }
+    }
+
+    /// What there is to a text that's one container and nothing else.
+    private func container(_ text: NSAttributedString) -> BlockInfo? {
+        guard text.length == 2, let info = text.attribute(.block, at: 1, effectiveRange: nil) as? BlockInfo, info.kind.isContainer else { return nil }
+        return info
+    }
+
+    /// All that the outline takes from a container.
+    private func listed(_ info: BlockInfo) -> [BlockHeading] {
+        info.contents.flatMap { block in
+            format.outlineReaders.contains(block.kind) ? [BlockHeading(id: block.id, level: -block.indent, title: block.kind.rawValue)] : [block].listedHeadings
+        }
     }
 
     private func concernsOutline(_ text: NSAttributedString) -> Bool {
         var result = false
         text.enumerateAttribute(.block, in: NSRange(location: 0, length: text.length), options: .longestEffectiveRangeNotRequired) { value, _, stop in
-            guard let kind = (value as? BlockInfo)?.kind, kind.isHeading || format.outlineReaders.contains(kind) else { return }
+            guard let info = value as? BlockInfo, ([info.kind] + info.contents.map(\.kind)).contains(where: { $0.isHeading || format.outlineReaders.contains($0) }) else { return }
             result = true
             stop.pointee = true
         }
@@ -75,20 +99,30 @@ extension BlockTextView {
     /// Catches up with the headings, and has the blocks made from them measured again. Nothing in the document changes, so
     /// there's nothing to undo or to save.
     func updateOutline() {
-        guard outlineIsStale else { return }
+        // The main text sees to it for all of them.
+        guard !isPart, outlineIsStale else { return }
         outlineIsStale = false
         let outline = format.outline
         func heights() -> [UUID: CGFloat] {
-            outline.readers.reduce(into: [:]) { heights, info in
+            outline.holders.reduce(into: [:]) { heights, info in
                 let width = textContainer.size.width - BlockTheme.inset(info.kind, indent: info.indent)
-                heights[info.id] = format.embed(info.kind).height(info.block(RichText()), width: width, theme: theme)
+                heights[info.id] = format.height(of: info.block(RichText()), width: width)
             }
         }
         let before = heights()
         guard outline.read(textStorage, readers: format.outlineReaders) else { return }
         let after = heights()
-        for info in outline.readers where before[info.id] != after[info.id] { remeasure(info.id) }
-        if let editor { for info in outline.readers { if let view = embedViews[info.id]?.view { format.embed(info.kind).update(view, info.block(RichText()), editor: editor) } } }
+        for info in outline.holders where before[info.id] != after[info.id] {
+            remeasure(info.id)
+            guard info.kind.isContainer, let parts = embedViews[info.id]?.view as? PartsView else { continue }
+            for text in parts.texts.values { for block in text.blocks where format.outlineReaders.contains(block.kind) { text.remeasure(block.id) } }
+            parts.setNeedsLayout()
+        }
+        if let editor {
+            for info in outline.readers {
+                if let view = editor.text(holding: info.id)?.embedViews[info.id]?.view { format.embed(info.kind).update(view, info.block(RichText()), editor: editor) }
+            }
+        }
         setNeedsLayout()
     }
 

@@ -36,6 +36,9 @@ extension BlockTextView {
             selectedRange = NSRange(location: NSMaxRange(range), length: 0)
             if !isFirstResponder { _ = becomeFirstResponder() }
             if command == .date { openDates(at: selectedRange.location) } else { openEmoji(at: selectedRange.location) }
+        case .columns(let count): insertColumns(count)
+        case .putBeside: putBeside(family(of: range))
+        case .column(let command): runColumns(command)
         case .insert(let insert): if let editor { insert.action(editor) }
         case .undo: undoManager?.undo()
         case .redo: undoManager?.redo()
@@ -131,12 +134,12 @@ extension BlockTextView {
     private func moveSelection(_ step: Int) {
         let range = family(of: editable(selectedRange))
         if step < 0 {
-            guard range.location > 0 else { return }
+            guard range.location > 0 else { return moveOut(range, up: true) }
             var target = paragraph(at: range.location - 1).location
             while target > 0, foldedAway.contains(info(at: target).id) { target = paragraph(at: target - 1).location }
             move(range, to: neighbour(of: range, up: true) ?? clearOfToggles(target, moving: range))
         } else {
-            guard NSMaxRange(range) < string.length else { return }
+            guard NSMaxRange(range) < string.length else { return moveOut(range, up: false) }
             // Past the whole of the next block, with whatever is beneath it.
             move(range, to: neighbour(of: range, up: false) ?? NSMaxRange(family(of: NSRange(location: NSMaxRange(range), length: 0))))
         }
@@ -165,11 +168,7 @@ extension BlockTextView {
 
     private func duplicate(_ range: NSRange) {
         edit(family(of: range), name: "Duplicate") { blocks in
-            let copies = blocks.map { block in
-                var copy = block
-                copy.id = UUID()
-                return copy
-            }
+            let copies = blocks.map { $0.renewed() }
             blocks += copies
             return Selection(copies[0].id, 0)
         }
@@ -212,6 +211,7 @@ extension BlockTextView {
 
     /// Puts blocks in at the caret, over whatever is selected.
     func insert(_ new: [Block]) {
+        let new = fitting(new)
         guard !new.isEmpty else { return }
         history.group("Insert") {
             loosenDates(cutBy: editable(selectedRange))
@@ -222,12 +222,8 @@ extension BlockTextView {
 
     private func put(_ new: [Block]) {
         let caret = editable(selectedRange).location, offset = caret - paragraph(at: caret).location
-        let taken = Set(blocks.map(\.id))
-        var new = new.map { block in
-            var block = block
-            if taken.contains(block.id) { block.id = UUID() }
-            return block
-        }
+        let taken = Set(BlockTree.flatten(root.blocks).map(\.id))
+        var new = new.map { $0.renewed(where: taken.contains) }
         // Among what's in a toggle they become part of it, or they would cut it in two.
         let further = leastIndent(at: caret) - (new.map(\.indent).min() ?? 0)
         if further > 0 { for index in new.indices { new[index].indent = min(new[index].indent + further, Block.maxIndent) } }
@@ -333,7 +329,13 @@ extension BlockTextView {
         }
         alert.addAction(finish)
         alert.preferredAction = finish
-        presenter?.present(alert, animated: true)
+        present(alert)
+    }
+
+    func present(_ controller: UIViewController) {
+        var presenter = window?.rootViewController
+        while let next = presenter?.presentedViewController { presenter = next }
+        presenter?.present(controller, animated: true)
     }
 
     func setLink(_ link: String, on range: NSRange) {
@@ -388,6 +390,14 @@ extension BlockTextView {
         if isPicking {
             commands += [key(UIKeyCommand.inputUpArrow, [], #selector(menuUp)), key(UIKeyCommand.inputDownArrow, [], #selector(menuDown))]
         }
+        commands += edgeKeys.map { edge in
+            switch edge.direction {
+            case .up: key(edge.input, [], #selector(edgeUp))
+            case .down: key(edge.input, [], #selector(edgeDown))
+            case .left: key(edge.input, [], #selector(edgeLeft))
+            case .right: key(edge.input, [], #selector(edgeRight))
+            }
+        }
         if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap(\.command.keyCommand) }
         return commands + (super.keyCommands ?? [])
     }
@@ -398,7 +408,7 @@ extension BlockTextView {
 
     @objc private func tabPressed() {
         let info = info(at: selectedRange.location)
-        if !isPicking, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true {
+        if !isPicking, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true, info.kind != .image || info.props["caption"] != nil {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: info.id) }
             return
         }
@@ -408,6 +418,10 @@ extension BlockTextView {
     private func indentOrPick() { if isPicking { picking?.menu.pick() } else if info(at: selectedRange.location).kind == .code { insertText("    ") } else { run(.indent) } }
     @objc private func shiftTabPressed() { run(.outdent) }
     @objc private func escapePressed() { if isPicking { closeSlash() } else { run(.selectBlock) } }
+    @objc private func edgeUp() { goPastEdge(.up) }
+    @objc private func edgeDown() { goPastEdge(.down) }
+    @objc private func edgeLeft() { goPastEdge(.left) }
+    @objc private func edgeRight() { goPastEdge(.right) }
     @objc private func menuUp() { picking?.menu.step(-1) }
     @objc private func menuDown() { picking?.menu.step(1) }
 
@@ -460,7 +474,7 @@ extension BlockTextView {
     }
 
     func openSlash(at start: Int, typed: Bool) {
-        open(SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }, at: start)
+        open(SlashMenu(wasTyped: typed, theme: theme, canAddImages: editor?.onAddImage != nil, isPart: isPart, inserts: editor?.inserts ?? []) { [weak self] command in self?.choose(command) }, at: start)
     }
 
     func openEmoji(at start: Int, trigger: String = "") {
@@ -475,7 +489,7 @@ extension BlockTextView {
         guard let host else { return }
         layoutIfNeeded()
         picking = (start, menu)
-        host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument))
+        host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument), in: self)
         setNeedsLayout()
     }
 

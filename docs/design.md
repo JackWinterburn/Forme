@@ -99,9 +99,50 @@ In a PDF, `BlockEmbed.links` says which parts of an embed lead to which blocks. 
 
 ## Tables
 
-A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document.
+A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document. `WordField` is what a cell and an image's caption have in common; use it for any other words kept outside the text.
 
 Moving to another cell waits until the keyboard has finished with Tab or Return. Moving at once makes it carry on with what it knew about the old cell, such as a capital that was due.
+
+`BlockTable` keeps the rest beside the rows, and writes each only if it's used, so a plain table is saved as it always was:
+
+- **Widths** are in points beside 17-point words, not shares of the page. A column is as wide as its words need, and those are as big on a phone as on a Mac. Null is a column that looks after itself; those share what's left. **Fit to width** is a mark, not a set of widths, so it fits every screen.
+- **Colours** are kept by cell. Colouring a column colours its cells, and a new row carries on any colour that runs all the way down one.
+- **Joined cells** are rectangles that never overlap. Joining cells puts all their words in the first, and the cells beneath have none. Every change to a table goes through `BlockTable`, which keeps this true: a row put inside a joined cell makes it taller, words outlive the row they were in, and rows held together move together. If an older version writes in a covered cell, the cells come apart, because words nobody can see are lost.
+
+Several cells are chosen with Shift and a click or an arrow, by dragging a pointer, or with **Select cells**, which has corners to drag. The caret stays in the first one, so the usual commands still have somewhere to go.
+
+## Blocks that hold blocks
+
+Columns are a *container*: a block with named parts that each hold blocks.
+
+**In the document** the list stays flat. The container comes first, with its parts' ids in `props["parts"]`. The blocks in it follow as ordinary blocks, each with `props["in"]` saying which container and part it's in. So every block is merged by itself, and an app that doesn't know the kind shows a placeholder and then all the words. Merging can leave the list untidy: a block whose container is gone, or a part with nothing in it. `BlockTree.nest` puts that right, the same way on every device, and never drops a block.
+
+**In the editor** the list is a tree. `BlockTree.nest` moves the blocks into their container's `contents`, and `flatten` moves them back. The container is an embed in the main text, and its paragraph has the only true copy of what's in it.
+
+- `PartsView` keeps a `BlockTextView` for each part, so typing, menus, folding, tables and drawings are the same code as in the main text.
+- A part passes its changes up as a change to the container's `contents`. That is what's recorded, so there's one undo history, in order. `History` also notes where the caret was in the part.
+- The main text passes changes made any other way, such as undo or merging, down through `PartsView.show`.
+- `BlockEditor.text` is the text with the caret, and commands act on it. `editor.view` is always the main text.
+- To move blocks between texts, use `BlockTextView.rearrange` with the functions in `BlockTree`. It's one step to undo, and the caret stays with its words.
+- `PartHeights` works out how tall a part is without a view, and remembers each block. PDFs lay parts out again with a `BlockRenderer` for each.
+
+Containers don't go inside one another. Whatever puts one there gets its blocks one after the other instead.
+
+To make another kind:
+
+1. Add it to `BlockKind.containers`. That covers merging, copying, search, Markdown and moving blocks.
+2. Write a `PartsEmbed` and register it in `BlockText.builtIn`. Its `layout` says where each part goes. Leave out a part that isn't on show, as tabs would, and its text is hidden. `printed` can give other blocks to print in its place, such as each tab's name and then its contents.
+3. For anything around the parts, such as a row of tabs, subclass `PartsView`, override `arranged`, and return it from `makeView`. Start the parts' frames lower down to leave room.
+4. Keep what goes with a part, such as its name, in its `BlockPart.props`, and change it with `editor.change`.
+5. Give `HTML.write` a case if the parts shouldn't simply follow one another.
+
+`ColumnsEmbed` is an example of all of these.
+
+## Images
+
+- **Size** is `scale`, the share of the column the image takes up. Without it, an image is its own size or as much of it as fits.
+- **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
+- **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
 ## Folding
 
@@ -133,6 +174,6 @@ Changing the words by hand makes them ordinary words again, as they may no longe
 
 ## Limits
 
-- Blocks are in one column. Side-by-side columns don't fit a single text view and would need an embed.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - `@` and `:` don't offer dates and emoji in a table's cells.

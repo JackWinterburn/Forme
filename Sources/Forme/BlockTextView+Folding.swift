@@ -31,9 +31,9 @@ extension BlockTextView: NSTextContentStorageDelegate {
         if afterEditing {
             var opened: Set<UUID> = []
             while let id = sections.first(where: { !$0.value.isSubset(of: foldedAway) })?.key {
-                isOpening = true
+                root.isOpening = true
                 folded.remove(id)
-                isOpening = false
+                root.isOpening = false
                 opened.insert(id)
                 sections = self.sections()
             }
@@ -42,6 +42,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         let now = sections.values.reduce(into: Set<UUID>()) { $0.formUnion($1) }
         guard now != foldedAway else { return }
         foldedAway = now
+        if let id = container?.block.id { root.remeasure(container: id) }
         guard let manager = textLayoutManager else { return }
         manager.invalidateLayout(for: manager.documentRange)
         manager.textViewportLayoutController.layoutViewport()
@@ -66,7 +67,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         if foldedAway.contains(id) { unfold(over: id) }
     }
 
-    private func unfold(over id: UUID) {
+    func unfold(over id: UUID) {
         folded.subtract(sections(over: id).map(\.id).filter { $0 != id })
         editor?.onFold?()
     }
@@ -115,7 +116,22 @@ extension BlockTextView: NSTextContentStorageDelegate {
         return target
     }
 
+    /// Some headings or toggles were folded or unfolded, here or in a container.
+    func foldedChanged(_ ids: Set<UUID>) {
+        hollowsAreStale = true
+        if !isOpening { updateHidden() }
+        BlockText.eachBlock(in: textStorage) { info, _ in
+            guard info.contents.contains(where: { ids.contains($0.id) }) else { return }
+            for text in (embedViews[info.id]?.view as? PartsView)?.texts.values.map(\.self) ?? [] {
+                text.hollowsAreStale = true
+                if !isOpening { text.updateHidden() }
+            }
+            remeasure(container: info.id)
+        }
+    }
+
     func reveal(_ id: UUID, flashing: Bool = false) {
+        if !isPart, range(of: id) == nil, let outer = container(of: id) { return reveal(id, in: outer, flashing) }
         guard let range = range(of: id) else { return }
         if foldedAway.contains(id) { unfold(over: id) }
         selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
@@ -141,10 +157,29 @@ extension BlockTextView: NSTextContentStorageDelegate {
         // Everything above has to be measured before it's known how far down this is.
         manager.ensureLayout(for: manager.documentRange)
         guard let start = manager.location(manager.documentRange.location, offsetBy: range.location), let fragment = manager.textLayoutFragment(for: start) else { return }
+        scroll(to: fragment.layoutFragmentFrame.minY + textContainerInset.top - distance)
+    }
+
+    private func scroll(to y: CGFloat) {
+        guard let manager = textLayoutManager else { return }
         let top = -adjustedContentInset.top, lowest = max(manager.usageBoundsForTextContainer.maxY + textContainerInset.top + textContainerInset.bottom + adjustedContentInset.bottom - bounds.height, top)
-        let y = fragment.layoutFragmentFrame.minY + textContainerInset.top - adjustedContentInset.top - distance
+        let y = y - adjustedContentInset.top
         setContentOffset(CGPoint(x: 0, y: min(max(y, top), lowest)), animated: false)
         setNeedsLayout()
+    }
+
+    private func reveal(_ id: UUID, in outer: UUID, _ flashing: Bool) {
+        let wasWriting = editor?.text.isFirstResponder == true
+        reveal(outer)
+        layoutIfNeeded()
+        guard let text = editor?.text(holding: id), let range = text.range(of: id) else { return }
+        if text.foldedAway.contains(id) { text.unfold(over: id) }
+        if wasWriting { _ = text.becomeFirstResponder() } else { text.takeFocus() }
+        text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
+        layoutIfNeeded()
+        guard let shown = text.visibleBlocks().first(where: { $0.info.id == id }) else { return }
+        scroll(to: convert(text.frame(of: shown.fragment), from: text).minY - 12)
+        if flashing { text.flash(id) }
     }
 }
 #endif

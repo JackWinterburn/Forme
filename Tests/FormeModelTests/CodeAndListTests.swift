@@ -178,6 +178,50 @@ struct DateTests {
     }
 }
 
+/// Toggles with columns in them, and the other way round.
+struct ToggleTreeTests {
+    private func columns(_ left: [Block], _ right: [Block], indent: Int = 0) -> Block {
+        var columns = Block.columns(2)
+        columns.indent = indent
+        columns.setContents(left, of: columns.parts[0].id)
+        columns.setContents(right, of: columns.parts[1].id)
+        return columns
+    }
+
+    private func block(_ words: String, _ indent: Int = 0, _ kind: BlockKind = .paragraph) -> Block { Block(kind, RichText(words), indent: indent) }
+    private func shape(_ blocks: [Block]) -> [String] { blocks.map { "\($0.indent) " + ($0.kind.isContainer ? $0.contents.map { "\($0.indent)\($0.text.plain)" }.joined(separator: "|") : $0.text.plain) } }
+
+    @Test func whatMovesInBecomesPartOfIt() {
+        let tree = [block("T", 0, .toggle), block("a", 1), block("b", 1), columns([block("c")], [block("d"), block("e", 1)])]
+        let d = tree[3].contents[1].id, e = tree[3].contents[2].id
+        #expect(shape(BlockTree.move([d, e], to: .after(tree[1].id), in: tree)) == ["0 T", "1 a", "1 d", "2 e", "1 b", "0 c"])
+        #expect(shape(BlockTree.move([d, e], to: .after(tree[0].id), in: tree)) == ["0 T", "1 d", "2 e", "1 a", "1 b", "0 c"])
+        #expect(shape(BlockTree.move([d], to: .before(tree[0].id), in: tree)).prefix(2) == ["0 d", "0 T"])
+        #expect(shape(BlockTree.move([e], to: .rightOf(tree[1].id), in: tree)) == ["0 T", "1 0a|0e", "1 b", "0 0c|0d"])
+        // Lists are as they were.
+        let list = [block("l", 0, .bullet), block("m", 1, .bullet), block("n", 1, .bullet), block("x")]
+        #expect(shape(BlockTree.move([list[3].id], to: .after(list[1].id), in: list)) == ["0 l", "1 m", "0 x", "1 n"])
+    }
+
+    @Test func columnsTakenApartStayInIt() {
+        var tree = [block("T", 0, .toggle), columns([block("a")], [block("b"), block("c", 1)], indent: 1), block("d", 1)]
+        #expect(shape(BlockTree.dissolve(tree)) == ["0 T", "1 a", "1 b", "2 c", "1 d"])
+        BlockTree.takeApart(tree[1].id, in: &tree)
+        #expect(shape(tree) == ["0 T", "1 a", "1 b", "2 c", "1 d"])
+    }
+
+    @Test func writtenOutAndReadBack() {
+        let tree = [block("T", 0, .toggle), columns([block("a"), block("x", 0, .bullet)], [block("t", 0, .toggle), block("b", 1)], indent: 1), block("c", 1), block("end")]
+        #expect(Markdown.write(tree) == "- T\n\n    a\n\n    - x\n\n    - t\n\n        b\n\n    c\n\nend")
+        let html = HTML.write(tree)
+        #expect(html.components(separatedBy: "<details").count == 3 && html.components(separatedBy: "</details>").count == 3)
+        #expect(html.hasSuffix("<p>c</p></details><p>end</p>"), "\(html)")
+        #expect(shape(HTML.read(html)) == ["0 T", "1 a", "1 x", "1 t", "2 b", "1 c", "0 end"])
+        let table = HTML.read("<details><summary>T</summary><table><tr><td>1</td><td>2</td></tr></table></details><p>end</p>")
+        #expect(table.map(\.kind) == [.toggle, .table, .paragraph] && table.map(\.indent) == [0, 1, 0])
+    }
+}
+
 struct EmojiTests {
     @Test func theBestComeFirst() {
         #expect(EmojiSearch.matches("fire").first?.emoji == "🔥" && EmojiSearch.matches("thumbs").map(\.emoji) == ["👍", "👎"])

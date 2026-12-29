@@ -11,11 +11,20 @@ public enum Markdown {
         var numbers: [Int: Int] = [:]
         /// How far in the toggle is that what follows belongs to.
         var toggle: Int?
-        for block in blocks.writingOutContents().blocks {
+        func inToggle(_ text: String, _ indent: Int) -> String { text.components(separatedBy: "\n").map { $0.isEmpty ? "" : String(repeating: "    ", count: indent) + $0 }.joined(separator: "\n") }
+        for block in BlockTree.nest(blocks.writingOutContents().blocks) {
+            if let indent = toggle, block.indent <= indent { toggle = nil }
+            if block.kind.isContainer {
+                // One part after another, each with lists of its own.
+                let parts = block.parts.map { write(block.contents(of: $0.id), image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                guard !parts.isEmpty else { continue }
+                whole += (previous == nil ? "" : "\n\n") + (toggle == nil ? parts : inToggle(parts, block.indent))
+                (previous, numbers) = (Block(), [:])
+                continue
+            }
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
             if let previous { whole += previous.kind.isItem && block.kind.isItem ? "\n" : "\n\n" }
             let pad = block.kind.isItem ? String(repeating: "    ", count: block.indent) : ""
-            if let indent = toggle, block.indent <= indent { toggle = nil }
             var result = ""
             let text = inline(block.text)
             func lines(_ prefix: String) -> String { text.components(separatedBy: "\n").map { prefix + $0 }.joined(separator: "\n") }
@@ -40,16 +49,22 @@ public enum Markdown {
                 let fence = code.contains("```") ? "````" : "```"
                 result += fence + (block.language ?? "") + "\n" + code + "\n" + fence
             case .divider: result += "---"
-            case .image: result += "![\(block.text.plain)](\(image(block.source ?? "")))"
+            case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
             case .table: result += table(BlockTable(block))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
             // Anything else in a toggle has to line up with its words, or it isn't part of it.
-            if toggle != nil, !block.kind.isItem { result = result.components(separatedBy: "\n").map { $0.isEmpty ? "" : String(repeating: "    ", count: block.indent) + $0 }.joined(separator: "\n") }
+            if toggle != nil, !block.kind.isItem { result = inToggle(result, block.indent) }
             whole += result
             previous = block
         }
         return whole
+    }
+
+    /// A caption goes where Markdown has an image's title, so it comes back as one.
+    private static func title(_ caption: RichText?) -> String {
+        guard let caption, !caption.isEmpty else { return "" }
+        return " \"\(inline(caption).replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "\\\""))\""
     }
 
     /// The first row has to be the header, whether or not it looks like one.
@@ -224,8 +239,10 @@ public enum Markdown {
                 levels = []
                 continue
             }
-            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/) {
-                blocks.append(Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))]))
+            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"((?:[^"\\]|\\.)*)")?\)/) {
+                var block = Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))])
+                if let title = image.3, !title.isEmpty { block.caption = parse(String(title)) }
+                blocks.append(block)
                 levels = []
                 continue
             }

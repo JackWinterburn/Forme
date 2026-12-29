@@ -23,6 +23,8 @@ public struct BlockKind: RawRepresentable, Hashable, Codable, Sendable {
     public static let divider = BlockKind("divider")
     public static let image = BlockKind("image")
     public static let table = BlockKind("table")
+    /// Blocks side by side. See `BlockTree`.
+    public static let columns = BlockKind("columns")
 
     /// Kinds made of words. Everything else is an embed: one object in the text, drawn by its own view.
     public static let textKinds: Set<BlockKind> = [.paragraph, .heading1, .heading2, .heading3, .heading4, .bullet, .numbered, .todo, .toggle, .quote, .callout, .code]
@@ -57,20 +59,25 @@ public struct Block: Identifiable, Hashable, Sendable {
     public var props: [String: JSONValue]
     /// Who has changed this block, and how often. Kept by `BlockDocument.update`.
     public var version: Version
+    /// The blocks in this one's parts, while it's being edited or drawn. In a document they follow it in the list instead, so
+    /// this isn't saved. See `BlockTree`.
+    public internal(set) var contents: [Block] = []
 
     public init(id: UUID = UUID(), _ kind: BlockKind = .paragraph, _ text: RichText = RichText(), indent: Int = 0,
-                props: [String: JSONValue] = [:], version: Version = Version()) {
+                props: [String: JSONValue] = [:], version: Version = Version(), contents: [Block] = []) {
         self.id = id
         self.kind = kind
         self.text = text
         self.indent = indent
         self.props = props
         self.version = version
+        self.contents = contents
     }
 
     /// Everything but the version.
     public func hasSameContent(as other: Block) -> Bool {
         kind == other.kind && text == other.text && indent == other.indent && props == other.props
+            && contents.count == other.contents.count && zip(contents, other.contents).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }
     }
 
     public var isDone: Bool {

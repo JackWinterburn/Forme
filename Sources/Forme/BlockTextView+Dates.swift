@@ -33,7 +33,7 @@ extension BlockTextView {
         guard markedTextRange == nil else { return }
         for index in Set([range.location, NSMaxRange(range)]) {
             guard let (whole, _) = date(around: index), index > whole.location, range.location > whole.location || NSMaxRange(range) < NSMaxRange(whole) else { continue }
-            history.group(joiningTyping: true) {
+            func loosen() {
                 rewrite {
                     textStorage.enumerateAttribute(.styles, in: whole) { value, run, _ in
                         let styles = (value as? Set<FormeModel.TextStyle>)?.withoutDate ?? []
@@ -42,6 +42,9 @@ extension BlockTextView {
                     format.style(textStorage, in: whole)
                 }
             }
+            // A part passes this up along with what's typed.
+            if isPart { loosen(); continue }
+            history.group(joiningTyping: true) { loosen() }
             history.settle(selectedRange)
         }
     }

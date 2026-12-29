@@ -103,6 +103,7 @@ extension BlockTextView {
     }
 
     override func deleteBackward() {
+        takeFocus()
         let range = editable(selectedRange), paragraph = paragraph(at: range.location)
         let info = info(at: range.location)
         if range.length == 0, markedTextRange == nil, let date = date(endingAt: range.location) {
@@ -123,8 +124,16 @@ extension BlockTextView {
         if range.location > paragraph.location { return selectedRange = NSRange(location: paragraph.location, length: 1) }
         if info.kind.isText, info.indent > 0 { return run(.outdent) }
         if info.kind.isText, info.kind != .paragraph { return run(.turnInto(.paragraph)) }
-        guard paragraph.location > 0 else { return }
+        guard paragraph.location > 0 else { return deleteEmptyPart() }
         let before = self.info(at: paragraph.location - 1)
+        if before.kind.isContainer {
+            // Into the last of its words, not over the lot of them.
+            if info.kind.isText, paragraph.length == 1 {
+                edit(NSUnionRange(self.paragraph(at: paragraph.location - 1), paragraph)) { $0.removeLast(); return Selection($0[0].id, 1) }
+            }
+            DispatchQueue.main.async { [weak self] in (self?.embedViews[before.id]?.view as? PartsView)?.focus(atEnd: true) }
+            return
+        }
         if !before.kind.isText {
             // Here too the first press only selects it.
             if info.kind.isText, paragraph.length == 1 {

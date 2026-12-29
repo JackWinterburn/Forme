@@ -14,7 +14,7 @@ private extension Typist {
         menu.children.lazy.compactMap { ($0.title == title ? $0 : nil) ?? ($0 as? UIMenu).flatMap { self.item(title, in: $0) } }.first
     }
     func options(_ index: Int) -> UIMenu {
-        host.options(view.blocks[index].id, view.range(of: view.blocks[index].id)!)
+        host.options(view.blocks[index].id, view.range(of: view.blocks[index].id)!, in: view)
     }
     var host: BlockEditorHost { view.host! }
     /// A block in the colours it's drawn in.
@@ -430,6 +430,167 @@ struct DateAndEmojiEditorTests {
         #expect(dates(typist).count == 1 && typist.page.count == 1)
         typist.type(" /tomo")
         #expect(typist.view.slash?.menu.shown == [.date])
+    }
+}
+
+/// All of these in a column, which is a text of its own, and columns among them.
+@MainActor @Suite(.serialized)
+struct CodeAndListsInColumnsTests {
+    private final class Drag: UIPanGestureRecognizer {
+        var now = UIGestureRecognizer.State.possible, point = CGPoint.zero
+        override var state: UIGestureRecognizer.State { get { now } set { now = newValue } }
+        override func location(in view: UIView?) -> CGPoint { point }
+    }
+
+    private func columns(_ left: [Block], _ right: [Block], indent: Int = 0) -> Block {
+        var columns = Block.columns(2)
+        columns.indent = indent
+        for (part, blocks) in zip(columns.parts, [left, right]) { columns.setContents(blocks, of: part.id) }
+        return columns
+    }
+
+    private func open(_ blocks: [Block]) -> Typist {
+        let typist = Typist(BlockTree.flatten(blocks))
+        typist.window.makeKeyAndVisible()
+        layOut(typist)
+        return typist
+    }
+
+    private func layOut(_ typist: Typist) {
+        for _ in 0..<2 {
+            typist.view.setNeedsLayout()
+            typist.view.host?.layoutIfNeeded()
+            typist.view.layoutIfNeeded()
+            for text in typist.view.partTexts { text.container?.layoutIfNeeded(); text.setNeedsLayout(); text.layoutIfNeeded() }
+        }
+    }
+
+    private func part(_ typist: Typist, _ column: Int = 0) throws -> BlockTextView {
+        layOut(typist)
+        return try #require(typist.view.embedViews.values.compactMap { $0.view as? PartsView }.first?.shownTexts[column])
+    }
+
+    private func write(_ text: String, in view: BlockTextView) {
+        for character in text.map(String.init) where view.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: character) { view.insertText(character) }
+    }
+
+    private func shape(_ view: BlockTextView) -> [String] { view.blocks.map { "\(view.foldedAway.contains($0.id) ? "x" : "")\($0.indent) \($0.kind.rawValue) \($0.text.plain)" } }
+
+    /// The room a column is given is what its text takes up.
+    private func checkHeight(_ typist: Typist, _ comment: Comment? = nil) throws {
+        let text = try part(typist), last = try #require(text.visibleBlocks().last), info = last.info
+        let padding = info.kind == .code ? BlockTheme.boxPadding : last.fragment.attributes[.hollow] != nil ? text.theme.hollowRoom : 0
+        let needed = text.frame(of: last.fragment).maxY + padding, given = typist.editor.format.height(of: text.blocks, width: text.bounds.width)
+        #expect(abs(given - needed) <= 2, comment)
+    }
+
+    @Test func aToggleInAColumn() throws {
+        let typist = open([columns([Block()], [text("right")]), text("end")]), left = try part(typist)
+        #expect(left.becomeFirstResponder())
+        write(">> Title", in: left)
+        layOut(typist)
+        #expect(shape(left) == ["0 toggle Title"] && left.hollows.count == 1 && left.toggles.count == 1, "the hint shows")
+        try checkHeight(typist, "with a hint")
+        write("\ninside", in: left)
+        layOut(typist)
+        #expect(shape(left) == ["0 toggle Title", "1 paragraph inside"] && left.hollows.isEmpty)
+        try checkHeight(typist)
+        let tall = left.bounds.height, id = left.blocks[0].id
+        left.toggleFold(id)
+        layOut(typist)
+        #expect(shape(left) == ["0 toggle Title", "x1 paragraph inside"] && typist.editor.folded == [id] && left.bounds.height < tall)
+        try checkHeight(typist, "folded")
+        #expect(typist.editor.foldable.contains(id), "fold all finds it")
+        typist.editor.folded = []
+        layOut(typist)
+        #expect(shape(left) == ["0 toggle Title", "1 paragraph inside"] && abs(left.bounds.height - tall) < 1)
+        for _ in 0..<20 where typist.view.history.canUndo { typist.editor.run(.undo) }
+        layOut(typist)
+        #expect(shape(left) == ["0 paragraph "] && left.toggles.isEmpty && left.hollows.isEmpty)
+        for _ in 0..<20 where typist.view.history.canRedo { typist.editor.run(.redo) }
+        #expect(shape(left) == ["0 toggle Title", "1 paragraph inside"])
+        typist.check()
+    }
+
+    @Test func codeInAColumn() throws {
+        let typist = open([columns([Block()], [text("right")])]), left = try part(typist)
+        #expect(left.becomeFirstResponder())
+        write("``` swift\nlet a = 1", in: left)
+        layOut(typist)
+        #expect(left.blocks[0].kind == .code && left.blocks[0].text.plain.hasSuffix("let a = 1"))
+        left.setLanguage("swift", on: left.blocks[0].id)
+        layOut(typist)
+        let fragment = try #require(left.visibleBlocks().first?.fragment)
+        #expect(left.codeBars.count == 1 && fragment.codeTokens?.isEmpty == false && left.textContainerInset.top == left.theme.codeHeader)
+        #expect(typist.editor.document.blocks[1].language == "swift")
+        try checkHeight(typist)
+        typist.editor.run(.undo)
+        #expect(typist.editor.document.blocks[1].language != "swift" || left.blocks[0].text.plain == "let a = 1")
+        typist.check()
+    }
+
+    @Test func datesAndEmojiInAColumn() throws {
+        let typist = open([columns([Block()], [text("right")])]), left = try part(typist)
+        func dates() -> [DateStamp] { typist.editor.document.blocks.flatMap(\.text.runs).compactMap(\.styles.date) }
+        #expect(left.becomeFirstResponder())
+        write("On @tod", in: left)
+        #expect(left.isPicking && left.edgeKeys.isEmpty, "the arrows are the menu's")
+        write("\n", in: left)
+        #expect(dates() == [DateStamp(.now)] && typist.editor.document.blocks[1].text.plain == left.blocks[0].text.plain)
+        write(" :rocket:", in: left)
+        #expect(left.blocks[0].text.plain.hasSuffix(" 🚀"))
+        left.selectedRange = NSRange(location: 5, length: 0)
+        write("x", in: left)
+        #expect(dates().isEmpty && left.selectedRange.location == 6)
+        typist.editor.run(.undo)
+        #expect(dates() == [DateStamp(.now)] && left.blocks[0].text.runs.contains { $0.styles.date != nil }, "one step, date and all")
+        typist.check()
+    }
+
+    @Test func draggingIntoATogglesContents() throws {
+        let typist = open([toggle("T"), text("a", 1), text("b", 1), columns([text("c")], [text("d"), text("e")])])
+        let host = try #require(typist.view.host), right = try part(typist, 1), pan = Drag()
+        host.hovered = right.blocks[1].id
+        host.placeHandle()
+        try #require(!host.handle.isHidden)
+        let shown = try #require(host.shown(typist.view.blocks[1].id)), frame = host.frame(of: shown.block, in: shown.text)
+        for (state, point) in [(UIGestureRecognizer.State.began, host.handle.center), (.changed, CGPoint(x: 420, y: frame.maxY - 1)), (.ended, CGPoint(x: 420, y: frame.maxY - 1))] {
+            (pan.now, pan.point) = (state, point)
+            host.dragged(pan)
+        }
+        #expect(typist.shape.prefix(4) == ["0 toggle T", "1 paragraph a", "1 paragraph e", "1 paragraph b"])
+        typist.editor.run(.undo)
+        #expect(typist.shape.prefix(3) == ["0 toggle T", "1 paragraph a", "1 paragraph b"] && right.blocks.count == 2)
+        typist.check()
+    }
+
+    @Test func columnsInAToggle() throws {
+        let typist = open([toggle("T"), text("a", 1), columns([text("l")], [text("r")], indent: 1), text("b", 1), text("end")])
+        typist.fold(0)
+        layOut(typist)
+        #expect(typist.view.foldedAway.count == 3)
+        typist.editor.reveal(try #require(typist.view.blocks[2].contents.first?.id))
+        #expect(typist.view.foldedAway.isEmpty && typist.editor.text.isPart, "going to one unfolds it")
+        // Side by side with the block above, inside the toggle.
+        typist.caret(3, 0)
+        typist.view.takeFocus()
+        typist.editor.run(.putBeside)
+        #expect(typist.shape == ["0 toggle T", "1 paragraph a", "1 columns ", "0 paragraph end"])
+        #expect(typist.view.blocks[2].parts.count == 3)
+        #expect(!typist.view.canPutBeside(try #require(typist.view.range(of: typist.view.blocks[1].id))), "not beside its own toggle")
+        typist.check()
+    }
+
+    @Test func aContentsListReachesIntoToggles() throws {
+        let typist = open([Block(.contents), toggle("T"), Block(.heading1, "In", indent: 1), text("a", 1), Block(.heading1, "Out")])
+        #expect(typist.editor.headings.map(\.title) == ["In", "Out"])
+        typist.fold(1)
+        #expect(typist.view.foldedAway.count == 2)
+        typist.editor.reveal(typist.view.blocks[2].id)
+        #expect(typist.view.foldedAway.isEmpty && typist.view.selectedRange.location == typist.view.range(of: typist.view.blocks[2].id)!.location + 2)
+        typist.fold(2)
+        #expect(typist.shape == ["0 contents ", "0 toggle T", "1 heading1 In", "x1 paragraph a", "0 heading1 Out"], "a heading in one folds no further than its end")
+        typist.check()
     }
 }
 #endif

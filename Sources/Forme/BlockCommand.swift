@@ -29,6 +29,12 @@ public enum BlockCommand: Hashable, Sendable {
     case fold
     /// Changes the table with the caret in it.
     case table(TableCommand)
+    /// Adds this many empty columns.
+    case columns(Int)
+    /// Makes columns of the block and the one above it.
+    case putBeside
+    /// Changes the columns with the caret in them.
+    case column(ColumnCommand)
     /// One of the app's own.
     case insert(BlockInsert)
     case undo, redo
@@ -36,7 +42,10 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .toggle, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .date, .emoji]
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .date, .emoji] + (2...4).map(columns)
+
+    /// Containers don't go in one another, so these aren't offered there.
+    var makesContainer: Bool { if case .columns = self { true } else { false } }
     /// What it offers besides, once enough has been typed to know that a colour is wanted.
     static let colors: [BlockCommand] = (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map(blockColor)
 
@@ -82,6 +91,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .emoji: "Emoji"
         case .fold: "Fold section"
         case .table(let command): command.title
+        case .columns(let count): "\(count) columns"
+        case .putBeside: "Put beside the block above"
+        case .column(let command): command.title
         case .insert(let insert): insert.title
         case .undo: "Undo"
         case .redo: "Redo"
@@ -144,6 +156,10 @@ public enum BlockCommand: Hashable, Sendable {
         case .emoji: "face.smiling"
         case .fold: "chevron.down"
         case .table(let command): command.symbol
+        case .columns(2): "rectangle.split.2x1"
+        case .columns: "rectangle.split.3x1"
+        case .putBeside: "rectangle.righthalf.inset.filled"
+        case .column(let command): command.symbol
         case .insert(let insert): insert.symbol
         case .undo: "arrow.uturn.backward"
         case .redo: "arrow.uturn.forward"
@@ -169,6 +185,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.table): ["grid", "columns", "rows"]
         case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
         case .addImage: ["photo", "picture"]
+        case .columns: ["columns", "side by side", "layout"]
         case .insert(let insert): insert.aliases
         default: []
         }
@@ -255,33 +272,6 @@ public struct BlockInsert: Hashable, Sendable {
 
     public static func == (a: BlockInsert, b: BlockInsert) -> Bool { a.title == b.title }
     public func hash(into hasher: inout Hasher) { hasher.combine(title) }
-}
-
-public enum TableCommand: Hashable, Sendable, CaseIterable {
-    case addRowAbove, addRowBelow, addColumnBefore, addColumnAfter, header, deleteRow, deleteColumn
-
-    var title: String {
-        switch self {
-        case .addRowAbove: "Add row above"
-        case .addRowBelow: "Add row below"
-        case .addColumnBefore: "Add column before"
-        case .addColumnAfter: "Add column after"
-        case .header: "Header row"
-        case .deleteRow: "Delete row"
-        case .deleteColumn: "Delete column"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .addRowAbove: "arrow.up"
-        case .addRowBelow: "arrow.down"
-        case .addColumnBefore: "arrow.left"
-        case .addColumnAfter: "arrow.right"
-        case .header: "tablecells"
-        case .deleteRow, .deleteColumn: "trash"
-        }
-    }
 }
 
 /// The Format menu, for an app to put in its menu bar. It acts on whichever document has the caret, and is dimmed when none has.
