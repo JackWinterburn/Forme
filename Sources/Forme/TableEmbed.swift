@@ -171,6 +171,8 @@ protocol BlockField: UIView {
     func insertLink(_ address: String, title: String)
     var styles: Set<TextStyle> { get }
     var isLink: Bool { get }
+    var color: BlockColor? { get }
+    var background: BlockColor? { get }
 }
 
 final class TableBlockView: UIView, EmbedOptions {
@@ -480,6 +482,15 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
         return Set(TextStyle.all.filter { part.has($0, in: 0..<part.length) })
     }
 
+    var color: BlockColor? { shared(\.color) }
+    var background: BlockColor? { shared(\.background) }
+
+    private func shared(_ colour: (Set<TextStyle>) -> BlockColor?) -> BlockColor? {
+        guard selectedRange.length > 0 else { return colour(stylesAtCaret.styles) }
+        let all = Set(content.slice(selected).runs.map { colour($0.styles) })
+        return all.count == 1 ? all.first ?? nil : nil
+    }
+
     var isLink: Bool { selectedRange.length > 0 && content.slice(selected).runs.allSatisfy { $0.link != nil } }
 
     func run(_ command: BlockCommand) -> Bool {
@@ -495,6 +506,20 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
                     if isOn { run.styles.remove(style) } else { run.styles.insert(style) }
                 }, name: command.title, selecting: true)
             }
+        case .color(let choice):
+            ColorChoice.lastUsed = choice
+            let isOn = (choice.isBackground ? background : color) == choice.color
+            let apply: (inout Set<TextStyle>) -> Void = { $0.put(isOn ? choice.cleared : choice) }
+            if selectedRange.length == 0 {
+                var styles = stylesAtCaret.styles
+                apply(&styles)
+                chosen = (selectedRange.location, styles)
+                updateTyping()
+                view?.updateState()
+            } else {
+                replace(selected, with: content.slice(selected).changing(0..<selectedRange.length) { apply(&$0.styles) }, name: "Colour", selecting: true)
+            }
+        case .lastColor: return run(.color(ColorChoice.lastUsed ?? .usualFirst))
         case .link:
             var range = selected
             if range.isEmpty, range.lowerBound < textStorage.length, textStorage.attribute(.target, at: range.lowerBound, effectiveRange: nil) != nil {

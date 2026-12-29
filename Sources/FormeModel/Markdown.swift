@@ -20,6 +20,7 @@ public enum Markdown {
             case .heading1: result += "# " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading2: result += "## " + text.replacingOccurrences(of: "\n", with: " ")
             case .heading3: result += "### " + text.replacingOccurrences(of: "\n", with: " ")
+            case .heading4: result += "#### " + text.replacingOccurrences(of: "\n", with: " ")
             case .bullet: result += pad + "- " + hung
             case .todo: result += pad + (block.isDone ? "- [x] " : "- [ ] ") + hung
             case .numbered:
@@ -95,7 +96,8 @@ public enum Markdown {
     }
 
     /// Each line is written on its own, because styles can't cross a line break in Markdown.
-    static func inline(_ text: RichText) -> String { text.lines.map(line).joined(separator: "\n") }
+    /// It has no colours, so they're left out.
+    static func inline(_ text: RichText) -> String { text.withoutColors.lines.map(line).joined(separator: "\n") }
 
     private static func line(_ text: RichText) -> String {
         var result = ""
@@ -195,7 +197,7 @@ public enum Markdown {
                 continue
             }
             if let heading = trimmed.wholeMatch(of: /(#{1,6})\s+(.*?)(\s+#+)?/) {
-                let kind: BlockKind = heading.1.count == 1 ? .heading1 : heading.1.count == 2 ? .heading2 : .heading3
+                let kind = [BlockKind.heading1, .heading2, .heading3, .heading4][min(heading.1.count, 4) - 1]
                 blocks.append(Block(kind, parse(String(heading.2))))
                 levels = []
                 continue

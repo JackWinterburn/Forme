@@ -47,6 +47,7 @@ public struct FormatBar: View {
             }
             separator
             ForEach([TextStyle.bold, .italic, .underline, .strikethrough, .highlight, .code], id: \.self) { button(.style($0), isOn: editor.state.styles.contains($0)) }
+            ColorButton(editor: editor)
             button(.link, isOn: editor.state.isLink)
             separator
             button(.outdent).disabled(!editor.state.canOutdent)

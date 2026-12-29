@@ -1,5 +1,5 @@
 /// The colours on offer for words, whole blocks, callouts and table cells. A name and not a value, so each has its own shade in
-/// light and in dark. `BlockTheme` says what they look like.
+/// light and in dark. `Shades` says what they look like.
 public enum BlockColor: String, CaseIterable, Codable, Hashable, Sendable {
     case gray, brown, orange, yellow, green, blue, purple, pink, red
 

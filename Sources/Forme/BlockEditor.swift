@@ -22,6 +22,12 @@ public final class BlockEditor {
         public var canIndent = false
         public var canOutdent = false
         public var isLink = false
+        /// The colours all of the selected words have.
+        public var color: BlockColor?
+        public var background: BlockColor?
+        /// The colours of the blocks themselves, if they all have the same.
+        public var blockColor: BlockColor?
+        public var blockBackground: BlockColor?
         /// The caret is in one of a table's cells.
         public var isInTable = false
         /// What the table's menu needs to know.
@@ -29,6 +35,8 @@ public final class BlockEditor {
     }
 
     public internal(set) var state = State()
+    /// Goes up whenever the words or the selection may have changed, for a view that has to work something out afresh.
+    public internal(set) var revision = 0
 
     /// Called after every change, however small. Reading `document` costs more, so wait for a pause before saving.
     @ObservationIgnored public var onChange: (() -> Void)?
@@ -48,6 +56,8 @@ public final class BlockEditor {
     @ObservationIgnored public var linkSchemes: Set<String> = ["http", "https", "mailto", "tel"]
     /// Your app's own entries in the slash menu.
     @ObservationIgnored public var inserts: [BlockInsert] = []
+    /// Your app's own entries in the menu beside a block.
+    @ObservationIgnored public var blockActions: [BlockAction] = []
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
 
@@ -126,7 +136,12 @@ public final class BlockEditor {
         view.restyle(format)
     }
 
-    public func run(_ command: BlockCommand) { if view.field?.run(command) != true { view.run(command) } }
+    public func run(_ command: BlockCommand) {
+        var field = view.field
+        // Choosing one can take the keyboard from a table's cell, which is still where it belongs.
+        if case .color = command { field = field ?? view.lastField }
+        if field?.run(command) != true { view.run(command) }
+    }
 
     /// Puts blocks in at the caret.
     public func insert(_ blocks: [Block]) { view.insert(blocks) }
@@ -135,6 +150,12 @@ public final class BlockEditor {
     public func insertLink(_ address: String, title: String) { if let field = view.field ?? view.lastField { field.insertLink(address, title: title) } else { view.insertLink(address, title: title) } }
 
     public func block(_ id: UUID) -> Block? { view.block(id) }
+
+    /// Takes blocks out of the document as one step, such as when they've been moved to another.
+    public func remove(_ ids: Set<UUID>, name: String) { view.remove(ids, name: name) }
+
+    /// Puts a link on the clipboard. Pasted into a document it's the title, leading to the address.
+    public func copyLink(_ address: String, title: String) { BlockTextView.copy(link: address, title: title) }
 
     /// How many blocks have this source, such as the original of an image and its copies.
     public func count(ofSource source: String) -> Int {
@@ -183,7 +204,8 @@ public final class BlockEditor {
     }
 
     /// Scrolls to a block, unfolding whatever hides it.
-    public func reveal(_ id: UUID) { view.reveal(id) }
+    /// - Parameter flashing: Lights it up for a moment, so it's found at a glance.
+    public func reveal(_ id: UUID, flashing: Bool = false) { view.reveal(id, flashing: flashing) }
 
     /// Puts an image after the block with the caret, or in its place if it's empty.
     public func insertImage(_ source: String, size: CGSize) {
