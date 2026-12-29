@@ -31,8 +31,9 @@ extension BlockTextView {
         if info.kind == .code { return typeCode(text, range) }
         if range.length == 0 {
             if text == " ", startMarkdown(range.location, paragraph, info) { return false }
-            if text == "-" || text == "`", finishLine(text, range.location, paragraph) { return false }
+            if text == "-" || text == "`" || text == "$", finishLine(text, range.location, paragraph) { return false }
             if insertTyped(text, range.location, paragraph) { return false }
+            if text == "$", closeEquation(range.location, paragraph) { return false }
             if text.count == 1, closeMarkdown(text, range.location, paragraph) { return false }
             // An address has a letter before its @, and a time or a sentence something before its colon.
             let before = range.location > paragraph.location ? string.substring(with: NSRange(location: range.location - 1, length: 1)) : " "
@@ -119,7 +120,9 @@ extension BlockTextView {
             if string.substring(with: range).contains("\n") { return join(range, inserting: RichText()) }
             return info.kind.isText ? super.deleteBackward() : removeEmbed(range)
         }
-        guard range.location == paragraph.location || !info.kind.isText, markedTextRange == nil else { return super.deleteBackward() }
+        guard range.location == paragraph.location || !info.kind.isText, markedTextRange == nil else {
+            return info.kind.isText && markedTextRange == nil && deleteEquation(before: range.location) ? () : super.deleteBackward()
+        }
         // Just after an image, delete selects it, so nothing big goes by accident.
         if range.location > paragraph.location { return selectedRange = NSRange(location: paragraph.location, length: 1) }
         if info.kind.isText, info.indent > 0 { return run(.outdent) }
@@ -266,6 +269,10 @@ extension BlockTextView {
             }
             return true
         }
+        if character == "$", typed == "$" {
+            startEquation(paragraph)
+            return true
+        }
         if character == "`", typed == "``" {
             edit(paragraph) { blocks in
                 blocks[0].kind = .code
@@ -276,6 +283,14 @@ extension BlockTextView {
             return true
         }
         return false
+    }
+
+    /// Whether a mark is one of a formula's own, finished or still being typed. `\hat{x}_i + \hat{y}_j` has nothing in italics.
+    private func isInEquation(_ location: Int, _ line: NSString, _ offset: Int) -> Bool {
+        if (textStorage.attribute(.styles, at: location, effectiveRange: nil) as? Set<TextStyle>)?.contains(.equation) == true { return true }
+        let open = line.range(of: "$", options: .backwards, range: NSRange(location: 0, length: offset)).location
+        guard open != NSNotFound, (textStorage.attribute(.styles, at: location - offset + open, effectiveRange: nil) as? Set<TextStyle>)?.contains(.equation) != true else { return false }
+        return line.substring(from: open).contains { "\\^{}".contains($0) }
     }
 
     private static let closers: [(mark: String, style: TextStyle)] = [
@@ -297,7 +312,7 @@ extension BlockTextView {
             let before = open.location > 0 ? line.substring(with: NSRange(location: open.location - 1, length: 1)) : " "
             guard words.first?.isWhitespace == false, words.last?.isWhitespace == false, !words.contains(BlockText.lineBreak),
                   before != String(mark.first!), !words.hasPrefix(String(mark.first!)), !words.hasSuffix(String(mark.first!)),
-                  before.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { continue }
+                  before.first.map({ !$0.isLetter && !$0.isNumber }) ?? true, !isInEquation(paragraph.location + open.location, line, open.location) else { continue }
             edit(paragraph) { blocks in
                 let styled = blocks[0].text.slice(NSMaxRange(open)..<end).changing(0..<(end - NSMaxRange(open))) { $0.styles.put(style) }
                 blocks[0].text = blocks[0].text.replacing(open.location..<line.length, with: styled)

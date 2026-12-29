@@ -25,6 +25,7 @@ extension BlockTextView {
                 return nil
             }
         case .link: editLink()
+        case .inlineEquation: insertInlineEquation()
         case .addImage: editor?.onAddImage?()
         case .selectBlock:
             let block = paragraphs(touching: range)
@@ -83,6 +84,7 @@ extension BlockTextView {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: table.id) }
             return
         }
+        if kind == .equation { return addEquation() }
         if kind == .template { return insertTemplate() }
         guard kind.isText else { return insert([Block(kind)]) }
         edit(range, name: "Change Block") { blocks in
@@ -540,6 +542,7 @@ extension BlockTextView: UIGestureRecognizerDelegate {
         // The caret and the magnifier stay out of a table's cells, and anything else that has touches of its own.
         if !isPart, recognizer === panGestureRecognizer, header.drags(recognizer.location(in: self)) { return false }
         if recognizer !== panGestureRecognizer, embed(at: recognizer.location(in: self)) != nil { return false }
+        if recognizer === equationTap { return link(at: recognizer.location(in: self)) == nil && equation(at: recognizer.location(in: self)) != nil }
         guard recognizer === linkTap else { return super.gestureRecognizerShouldBegin(recognizer) }
         // A date opens its calendar while writing too, as there's little to change in it by hand.
         if date(at: recognizer.location(in: self)) != nil { return true }
@@ -547,7 +550,7 @@ extension BlockTextView: UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        recognizer === linkTap && other is UITapGestureRecognizer
+        (recognizer === linkTap || recognizer === equationTap) && other is UITapGestureRecognizer
     }
 }
 #endif
