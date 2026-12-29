@@ -117,6 +117,16 @@ Several cells are chosen with Shift and a click or an arrow, by dragging a point
 - **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
 - **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
+## Bookmarks and files
+
+- **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
+- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file a block needs.
+- **Addresses** only open if they're `http` or `https`, whatever a pasted block says.
+- **Playing.** No player is made until someone presses play. One plays at a time, and it stops when its view leaves the window, which is also what happens when its block is deleted.
+- **The clipboard** has to be in memory, so files over 10 MB go on it as a place to copy from.
+
+`BlockEmbed.address` makes the whole of an embed a link in a PDF. An embed's view that is `EmbedOptions` adds its own items to the menu beside the block.
+
 ## Folding
 
 Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.

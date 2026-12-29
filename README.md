@@ -8,12 +8,14 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
+- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers, images, web bookmarks and files
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
 - **Page style:** a serif or monospaced font, smaller text and full width, for each document
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
+- **Bookmarks:** a link as a card, with the page's title, description and picture
+- **Files:** any file, opened with Quick Look. PDFs can be read in place, and audio and video played there.
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
 - **Folding:** a heading can hide everything beneath it
 - **Contents:** a table of contents that keeps itself up to date, and the headings beside the document when there's room
@@ -47,6 +49,8 @@ struct Page: View {
 `BlockDocument` is `Codable`. `device` must always be the same on one device and different on every other, because merging depends on it.
 
 **Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name. To offer **Replace**, set `onReplaceImage` and call `replaceImage`.
+
+**Bookmarks and files.** `editor.media` holds what these need from your app, and `BlockInsert.bookmark`, `.file`, `.pdf` and `.recording` go in `editor.inserts` to offer them. Forme never uses the network: set `lookUp` to fetch a page's details, which is called only when someone makes or refreshes a bookmark. Set `choose` to show a picker, `take` for files dropped or pasted, and `copy` for large ones pasted from another document. Keep the file, describe it with `AttachedFile.reading`, and call `insertFiles`. Call `stop` when the document closes. `state` says whether a file has arrived, and `filesChanged` has it looked at again.
 
 **Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
 

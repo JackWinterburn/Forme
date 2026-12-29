@@ -20,7 +20,7 @@ public struct Bookmark: Hashable, Sendable {
 
     public init(_ address: String) { self.address = address }
 
-    init(_ block: Block) {
+    public init(_ block: Block) {
         address = block.props["url"]?.string ?? ""
         title = block.props["title"]?.string ?? ""
         description = block.props["description"]?.string ?? ""
@@ -80,7 +80,7 @@ public struct AttachedFile: Hashable, Sendable {
 
     public init(_ source: String, name: String, bytes: Int = 0) { (self.source, self.name, self.bytes) = (source, name, bytes) }
 
-    init(_ block: Block) {
+    public init(_ block: Block) {
         func number(_ key: String) -> Double? { block.props[key]?.number.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
         source = block.source ?? ""
         name = block.props["name"]?.string ?? ""

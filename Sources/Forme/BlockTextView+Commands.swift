@@ -413,7 +413,7 @@ extension BlockTextView {
         switch action {
         case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline): isFirstResponder || field != nil
         case #selector(runShortcut): isFirstResponder || field != nil
-        case #selector(paste(_:)): UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages || UIPasteboard.general.contains(pasteboardTypes: [Self.blocksType])
+        case #selector(paste(_:)): UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages || (editor?.media.take != nil && FileIntake.isFile(UIPasteboard.general.types)) || UIPasteboard.general.contains(pasteboardTypes: [Self.blocksType])
         default: super.canPerformAction(action, withSender: sender)
         }
     }

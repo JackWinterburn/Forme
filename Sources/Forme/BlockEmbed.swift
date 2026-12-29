@@ -24,6 +24,8 @@ public protocol BlockEmbed {
     func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat]
     /// Places in it that lead to other blocks, measured from its top left corner, for a PDF.
     func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)]
+    /// Where all of it leads on the web, for a PDF.
+    func address(_ block: Block) -> URL?
     /// For one that's made from the document's headings as well as its own block: itself, with those to read. Its blocks are
     /// measured and updated again whenever the headings change. Each document asks for one of its own.
     func reading(_ outline: BlockOutline) -> BlockEmbed?
@@ -35,6 +37,7 @@ extension BlockEmbed {
     public func focus(_ view: UIView) -> Bool { false }
     public func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat] { [] }
     public func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)] { [] }
+    public func address(_ block: Block) -> URL? { nil }
     public func reading(_ outline: BlockOutline) -> BlockEmbed? { nil }
 }
 

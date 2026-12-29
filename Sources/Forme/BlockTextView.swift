@@ -59,6 +59,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// A change may have made the outline wrong.
     var outlineIsStale = true
     private var folds: [UUID: UIButton] = [:]
+    /// Under a link that's just been pasted.
+    weak var offer: BookmarkOffer?
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
 
@@ -540,6 +542,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         }
         removeIcons(except: callouts)
         layoutHint()
+        layoutOffer()
         host?.layoutOverlay(visible)
     }
 

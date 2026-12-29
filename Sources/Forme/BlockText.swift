@@ -62,6 +62,8 @@ struct BlockText {
         .image: ImageEmbed(),
         .table: TableEmbed(),
         .contents: ContentsEmbed(),
+        .bookmark: BookmarkEmbed(),
+        .file: FileEmbed(),
     ]
 
     func embed(_ kind: BlockKind) -> BlockEmbed { embeds[kind] ?? UnknownEmbed() }
