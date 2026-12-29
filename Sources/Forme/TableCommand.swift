@@ -72,11 +72,11 @@ public enum TableCommand: Hashable, Sendable {
         }
     }
 
-    @MainActor var image: UIImage? {
+    @MainActor func image(_ theme: BlockTheme) -> UIImage? {
         switch self {
-        case .color(let color, _): ColorChoice.text(color).image
-        case .background(let color, _): ColorChoice.background(color).image
-        default: UIImage(systemName: symbol)
+        case .color(let color, _): ColorChoice.text(color).image(theme)
+        case .background(let color, _): ColorChoice.background(color).image(theme)
+        default: theme.image(symbol)
         }
     }
 
@@ -127,13 +127,13 @@ public enum TableCommand: Hashable, Sendable {
         ]
     }
 
-    @MainActor static func elements(_ groups: [[Item]], run: @escaping (TableCommand) -> Void) -> [UIMenuElement] {
+    @MainActor static func elements(_ groups: [[Item]], _ theme: BlockTheme, run: @escaping (TableCommand) -> Void) -> [UIMenuElement] {
         groups.map { group in
             UIMenu(options: .displayInline, children: group.map { item in
                 switch item {
                 case .command(let command, let title, let isOn, let isEnabled):
-                    UIAction(title: title, image: command.image, attributes: isEnabled ? (command.isDestructive ? .destructive : []) : .disabled, state: isOn ? .on : .off) { _ in run(command) }
-                case .menu(let title, let symbol, let groups): UIMenu(title: title, image: UIImage(systemName: symbol), children: elements(groups, run: run))
+                    UIAction(title: title, image: command.image(theme), attributes: isEnabled ? (command.isDestructive ? .destructive : []) : .disabled, state: isOn ? .on : .off) { _ in run(command) }
+                case .menu(let title, let symbol, let groups): UIMenu(title: title, image: theme.image(symbol), children: elements(groups, theme, run: run))
                 }
             })
         }
@@ -151,6 +151,7 @@ struct TableState: Equatable, Sendable {
 
 /// The same menu for SwiftUI.
 struct TableMenuItems: View {
+    let theme: BlockTheme
     let groups: [[TableCommand.Item]]
     let run: (TableCommand) -> Void
 
@@ -166,13 +167,13 @@ struct TableMenuItems: View {
                             Button(role: command.isDestructive ? .destructive : nil) { run(command) } label: { label(title, command) }.disabled(!isEnabled)
                         }
                     case .menu(let title, let symbol, let groups):
-                        Menu(title, systemImage: symbol) { TableMenuItems(groups: groups, run: run) }
+                        Menu { TableMenuItems(theme: theme, groups: groups, run: run) } label: { Label { Text(title) } icon: { theme.picture(symbol) } }
                     }
                 }
             }
         }
     }
 
-    private func label(_ title: String, _ command: TableCommand) -> some View { Label { Text(title) } icon: { command.image.map(Image.init(uiImage:)) } }
+    private func label(_ title: String, _ command: TableCommand) -> some View { Label { Text(title) } icon: { command.image(theme).map(Image.init(uiImage:)) } }
 }
 #endif

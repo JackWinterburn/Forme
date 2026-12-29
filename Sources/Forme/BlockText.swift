@@ -166,8 +166,11 @@ struct BlockText {
 
     static func look(_ kind: BlockKind, _ styles: Set<TextStyle>, link: Bool, isDone: Bool = false, color: BlockColor? = nil, _ theme: BlockTheme) -> [NSAttributedString.Key: Any] {
         // The words' own colour first, then a link's, then the block's. A to-do that's done is greyed out all the same.
-        let usual = link || styles.date != nil ? theme.accent : isDone ? theme.quiet : color.map(theme.color) ?? (kind == .quote ? theme.quiet : theme.text)
-        var look: [NSAttributedString.Key: Any] = [.font: theme.font(kind, styles), .foregroundColor: styles.color.map(theme.color) ?? usual]
+        // On screen a link is told apart by its line and weight. Paper keeps its colour.
+        let isMarked = link && theme.hasControls
+        let linked = isMarked ? theme.text : theme.accent
+        let usual = link ? linked : styles.date != nil ? theme.accent : isDone ? theme.quiet : color.map(theme.color) ?? (kind == .quote ? theme.quiet : theme.text)
+        var look: [NSAttributedString.Key: Any] = [.font: theme.font(kind, styles, atLeast: isMarked ? .medium : nil), .foregroundColor: styles.color.map(theme.color) ?? usual]
         if let color = styles.background { look[.backgroundColor] = theme.background(color) as UIColor } else if styles.contains(.highlight) { look[.backgroundColor] = theme.highlight } else if styles.contains(.code), kind != .code { look[.backgroundColor] = theme.fill }
         if styles.contains(.underline) || link { look[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if styles.contains(.strikethrough) || isDone { look[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }

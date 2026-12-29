@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import FormeModel
+import SwiftUI
 import UIKit
 
 /// How a document looks. Colours are dynamic, so one theme covers light and dark.
@@ -12,6 +13,28 @@ public struct BlockTheme {
     /// Behind code and callouts.
     public var fill = UIColor.tertiarySystemFill
     public var highlight = UIColor.systemYellow.withAlphaComponent(0.35)
+    /// Behind menus and pickers.
+    public var card = UIColor.secondarySystemBackground
+    /// Around things that stand on their own, such as a synced block or a to-do box.
+    public var edge = UIColor.opaqueSeparator
+    /// Lines between things.
+    public var hairline = UIColor.separator
+    /// Behind the row or choice that's picked.
+    public var selected = UIColor.tertiarySystemFill
+    /// Words and icons on the accent.
+    public var onAccent = UIColor.white
+    /// For things that delete or have gone wrong.
+    public var danger = UIColor.systemRed
+    /// The caret and the selection.
+    public var caret = UIColor.tintColor
+    /// Behind a callout nobody has coloured.
+    public var callout = UIColor.tertiarySystemFill
+    /// The app's own typefaces, if it has any. Bold and italic have to come back as such, as pasted words are read by them.
+    public var fonts: ((_ font: DocumentFont, _ isInterface: Bool, _ size: CGFloat, _ weight: UIFont.Weight, _ isItalic: Bool) -> UIFont?)?
+    /// The app's own drawings for symbol names. A name it has none for should come back as the system's symbol, or nil.
+    public var icon: ((_ symbol: String, _ size: CGFloat) -> UIImage?)?
+    /// The height of a line of ordinary words, as a multiple. Code and monospaced pages are never looser than the usual.
+    public var lineHeight: CGFloat = 1.15
     /// The size of ordinary words, before the reader's own text size setting.
     public var size: CGFloat = 17
     /// Of everything but code.
@@ -64,7 +87,7 @@ public struct BlockTheme {
     static let boxPadding: CGFloat = 12
     static let calloutIcon: CGFloat = 28
 
-    func font(_ kind: BlockKind, _ styles: Set<TextStyle> = []) -> UIFont {
+    func font(_ kind: BlockKind, _ styles: Set<TextStyle> = [], atLeast: UIFont.Weight? = nil) -> UIFont {
         let (points, weight, textStyle): (CGFloat, UIFont.Weight, UIFont.TextStyle) = switch kind {
         case .heading1: (size * 1.76, .bold, .title1)
         case .heading2: (size * 1.41, .bold, .title2)
@@ -73,18 +96,58 @@ public struct BlockTheme {
         default: (size, .regular, .body)
         }
         let isMono = kind == .code || styles.contains(.code) || typeface == .mono
-        let heavy = styles.contains(.bold) ? (kind.isHeading ? UIFont.Weight.heavy : .bold) : weight
-        var font = isMono ? UIFont.monospacedSystemFont(ofSize: points * 0.9, weight: heavy) : UIFont.systemFont(ofSize: points, weight: heavy)
+        var heavy = styles.contains(.bold) ? (kind.isHeading ? UIFont.Weight.heavy : .bold) : weight
+        if let atLeast, atLeast.rawValue > heavy.rawValue { heavy = atLeast }
+        let isItalic = styles.contains(.italic)
+        let font = fonts?(isMono ? .mono : typeface, false, isMono ? points * 0.9 : points, heavy, isItalic)
+            ?? systemFont(points, heavy, isMono: isMono, isItalic: isItalic)
+        return followsTextSize ? UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font) : font
+    }
+
+    private func systemFont(_ points: CGFloat, _ weight: UIFont.Weight, isMono: Bool, isItalic: Bool) -> UIFont {
+        var font = isMono ? UIFont.monospacedSystemFont(ofSize: points * 0.9, weight: weight) : UIFont.systemFont(ofSize: points, weight: weight)
         if !isMono, typeface == .serif, let serif = font.fontDescriptor.withDesign(.serif) { font = UIFont(descriptor: serif, size: font.pointSize) }
-        if styles.contains(.italic), let slanted = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+        if isItalic, let slanted = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
             font = UIFont(descriptor: slanted, size: font.pointSize)
         }
-        return followsTextSize ? UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font) : font
+        return font
+    }
+
+    // MARK: Interface
+
+    /// For words that aren't the document's, such as a button's. With the app's own typeface none is smaller than 13 points.
+    /// Given a text style, it grows with the reader's text size.
+    func interfaceFont(_ size: CGFloat, _ weight: UIFont.Weight = .regular, style: UIFont.TextStyle? = nil, isMono: Bool = false,
+                       traits: UITraitCollection? = nil) -> UIFont {
+        if let font = fonts?(isMono ? .mono : .standard, true, max(size, 13), weight, false) {
+            return style.map { UIFontMetrics(forTextStyle: $0).scaledFont(for: font, compatibleWith: traits) } ?? font
+        }
+        let font = isMono ? UIFont.monospacedSystemFont(ofSize: size, weight: weight) : UIFont.systemFont(ofSize: size, weight: weight)
+        guard let style else { return font }
+        if !isMono, weight == .regular { return .preferredFont(forTextStyle: style, compatibleWith: traits) }
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: font, compatibleWith: traits)
+    }
+
+    /// The same for SwiftUI.
+    func face(_ size: CGFloat, _ weight: UIFont.Weight = .regular, style: UIFont.TextStyle? = .body) -> Font {
+        Font(interfaceFont(size, weight, style: style) as CTFont)
+    }
+
+    /// The drawing for a symbol's name: the app's own, or else the system's, set up as asked.
+    func image(_ symbol: String, size: CGFloat? = nil, _ configuration: UIImage.SymbolConfiguration? = nil) -> UIImage? {
+        if let image = icon?(symbol, size ?? 19) { return image }
+        let configuration = configuration ?? size.map { UIImage.SymbolConfiguration(pointSize: $0) }
+        return UIImage(systemName: symbol, withConfiguration: configuration)
+    }
+
+    /// The same for SwiftUI, as a picture that takes the words' colour. Without a size it's the system's own.
+    func picture(_ symbol: String, size: CGFloat = 19) -> Image {
+        icon?(symbol, size).map { Image(uiImage: $0).renderingMode(.template) } ?? Image(systemName: symbol)
     }
 
     /// For the numbers of a list, which line up when their digits are all as wide.
     func digits(_ font: UIFont) -> UIFont {
-        guard typeface != .standard else { return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular) }
+        guard typeface != .standard || fonts != nil else { return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular) }
         let feature: [UIFontDescriptor.FeatureKey: Int] = [.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]
         return UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: [feature]]), size: font.pointSize)
     }
@@ -107,7 +170,7 @@ public struct BlockTheme {
         let inset = Self.inset(kind, indent: indent)
         style.firstLineHeadIndent = inset
         style.headIndent = inset
-        style.lineHeightMultiple = kind.isHeading ? 1.05 : 1.15
+        style.lineHeightMultiple = kind.isHeading ? 1.05 : kind == .code || typeface == .mono ? min(lineHeight, 1.15) : lineHeight
         style.paragraphSpacing = 9
         switch kind {
         case .heading1: style.paragraphSpacingBefore = 18

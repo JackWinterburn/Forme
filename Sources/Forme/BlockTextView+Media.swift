@@ -14,13 +14,14 @@ final class BookmarkOffer: UIButton {
         super.init(frame: .zero)
         var look = UIButton.Configuration.plain()
         look.title = "Show as bookmark"
-        look.image = UIImage(systemName: "bookmark", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote))
+        look.image = theme.image("bookmark", size: 17, UIImage.SymbolConfiguration(textStyle: .footnote))
         look.imagePadding = 6
         look.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 14)
         look.baseForegroundColor = theme.accent
-        look.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var words = $0; words.font = .preferredFont(forTextStyle: .footnote); return words }
-        look.background.backgroundColor = .secondarySystemBackground
-        look.background.strokeColor = .separator
+        let font = theme.interfaceFont(13, style: .footnote)
+        look.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var words = $0; words.font = font; return words }
+        look.background.backgroundColor = theme.card
+        look.background.strokeColor = theme.hairline
         look.background.strokeWidth = 1
         look.cornerStyle = .capsule
         configuration = look
@@ -40,25 +41,17 @@ extension BlockTextView {
     // MARK: Making a bookmark
 
     func askForBookmark() {
-        let alert = UIAlertController(title: "Add a web bookmark", message: "The page is looked up once, for its title and picture.", preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "example.com"
-            field.keyboardType = .URL
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        let done = UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
-            let typed = alert?.textFields?.first?.text ?? ""
+        let field = BlockPrompt.Field("example.com", keyboard: .URL, capitalization: .none, correction: .no)
+        let add = BlockPrompt.Button("Add", role: .main) { [weak self] typed in
+            let typed = typed.first ?? ""
             guard let address = Self.webAddress(typed) else {
                 if !typed.isEmpty { self?.editor?.media.tell("That isn’t a web address", "It should look like example.com or https://example.com/page.") }
                 return
             }
             self?.editor?.insertBookmark(address)
         }
-        alert.addAction(done)
-        alert.preferredAction = done
-        present(alert)
+        editor?.ask(BlockPrompt("Add a web bookmark", message: "The page is looked up once, for its title and picture.", fields: [field],
+                                buttons: [.init("Cancel", role: .cancel), add]))
     }
 
     /// The address of a page from what someone typed.
@@ -145,7 +138,7 @@ extension BlockTextView {
     /// For the options of a line that's only a link.
     func linkOptions(_ id: UUID) -> [UIMenuElement] {
         guard editor?.media.lookUp != nil, block(id)?.onlyLink != nil else { return [] }
-        return [UIAction(title: "Show as bookmark", image: UIImage(systemName: "bookmark")) { [weak self] _ in self?.showAsBookmark(id) }]
+        return [UIAction(title: "Show as bookmark", image: format.theme.image("bookmark")) { [weak self] _ in self?.showAsBookmark(id) }]
     }
 
     // MARK: Copying

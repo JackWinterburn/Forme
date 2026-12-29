@@ -60,7 +60,10 @@ struct TemplateEmbed: BlockEmbed {
 
     static func symbolWidth(_ theme: BlockTheme) -> CGFloat { (theme.font(.paragraph).pointSize * 1.45).rounded() }
 
-    static func symbol(_ theme: BlockTheme) -> UIImage? { UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: theme.font(.paragraph).pointSize * 0.85, weight: .medium)) }
+    static func symbol(_ theme: BlockTheme) -> UIImage? {
+        let size = theme.font(.paragraph).pointSize
+        return theme.image("plus", size: size * 1.1, UIImage.SymbolConfiguration(pointSize: size * 0.85, weight: .medium))
+    }
 
     func draw(_ block: Block, in rect: CGRect, theme: BlockTheme, image: (String) -> URL?) {
         let pill = Self.pill(block, width: rect.width, theme: theme).offsetBy(dx: rect.minX, dy: rect.minY)
@@ -88,7 +91,7 @@ final class TemplateView: UIView, EmbedOptions {
             // The text it's in, wherever that is.
             if let self { (self.superview as? BlockTextView ?? self.editor?.view)?.press(template: self.block.id) }
         }, for: .touchUpInside)
-        edit.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14)), for: .normal)
+        edit.setImage(editor.theme.image("slider.horizontal.3", size: 17, UIImage.SymbolConfiguration(pointSize: 14)), for: .normal)
         edit.accessibilityLabel = "Edit template button"
         edit.accessibilityIdentifier = "editTemplate"
         edit.isPointerInteractionEnabled = true
@@ -101,7 +104,7 @@ final class TemplateView: UIView, EmbedOptions {
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
-    var options: [UIMenuElement] { [UIAction(title: "Edit template button", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in self?.change() }] }
+    var options: [UIMenuElement] { [UIAction(title: "Edit template button", image: editor?.theme.image("slider.horizontal.3")) { [weak self] _ in self?.change() }] }
 
     private func change() { editor?.editTemplate(block.id) }
 

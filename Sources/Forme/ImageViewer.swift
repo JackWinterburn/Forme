@@ -40,7 +40,7 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
         picture.accessibilityTraits = .image
         picture.accessibilityLabel = label
         scroll.addSubview(picture)
-        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
+        close.setImage((editor?.theme ?? BlockTheme()).image("xmark", size: 19, UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
         close.tintColor = .white
         close.backgroundColor = UIColor(white: 0.25, alpha: 0.8)
         close.layer.cornerRadius = 22

@@ -15,20 +15,20 @@ extension ColorChoice {
     public static func all(background: Bool) -> [ColorChoice] { ([nil] + BlockColor.allCases.map(Optional.init)).map { background ? .background($0) : .text($0) } }
 
     /// An A in the colour, or with it behind. One picture for light and one for dark, as menus don't work out colours by themselves.
-    @MainActor var image: UIImage {
+    @MainActor func image(_ theme: BlockTheme) -> UIImage {
         let asset = UIImageAsset()
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.displayScale = 3 }
             traits.performAsCurrent {
-                let theme = BlockTheme(), area = CGRect(x: 0, y: 0, width: 22, height: 22), settings = UIGraphicsImageRendererFormat()
+                let area = CGRect(x: 0, y: 0, width: 22, height: 22), settings = UIGraphicsImageRendererFormat()
                 settings.scale = 3
                 settings.opaque = false
                 let picture = UIGraphicsImageRenderer(size: area.size, format: settings).image { _ in
                     let box = UIBezierPath(roundedRect: area.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6)
                     if isBackground, let color { theme.background(color).setFill(); box.fill() }
-                    UIColor.separator.setStroke()
+                    theme.hairline.setStroke()
                     box.stroke()
-                    let letter = NSAttributedString(string: "A", attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: (isBackground ? nil : color).map(theme.color) ?? theme.text])
+                    let letter = NSAttributedString(string: "A", attributes: [.font: theme.interfaceFont(14, .semibold), .foregroundColor: (isBackground ? nil : color).map(theme.color) ?? theme.text])
                     letter.draw(at: CGPoint(x: area.midX - letter.size().width / 2, y: area.midY - letter.size().height / 2))
                 }
                 asset.register(picture.withRenderingMode(.alwaysOriginal), with: traits)
@@ -69,13 +69,13 @@ extension BlockTextView {
         let state = editor?.state ?? .init()
         func action(_ choice: ColorChoice) -> UIAction {
             let isOn = (choice.isBackground ? state.blockBackground : state.blockColor) == choice.color
-            return UIAction(title: choice.title, image: choice.image, state: isOn ? .on : .off) { [weak self] _ in self?.run(.blockColor(choice)) }
+            return UIAction(title: choice.title, image: choice.image(format.theme), state: isOn ? .on : .off) { [weak self] _ in self?.run(.blockColor(choice)) }
         }
         let hasWords = state.kind?.takesColor != false
         var groups = [UIMenu(title: "Background", options: .displayInline, children: ColorChoice.all(background: true).map(action))]
         if hasWords { groups.insert(UIMenu(title: "Text", options: .displayInline, children: ColorChoice.all(background: false).map(action)), at: 0) }
         if let last = ColorChoice.lastUsed, hasWords || last.isBackground { groups.insert(UIMenu(title: "Last used", options: .displayInline, children: [action(last)]), at: 0) }
-        return UIMenu(title: "Colour", image: UIImage(systemName: "paintpalette"), children: groups)
+        return UIMenu(title: "Colour", image: format.theme.image("paintpalette"), children: groups)
     }
 
     /// The app's own, for the blocks in a range.
@@ -83,7 +83,7 @@ extension BlockTextView {
         guard let editor, !editor.blockActions.isEmpty else { return [] }
         let blocks = BlockText.blocks(in: textStorage.attributedSubstring(from: range))
         return [UIMenu(options: .displayInline, children: editor.blockActions.map { action in
-            UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { [weak editor] _ in if let editor { action.action(editor, blocks) } }
+            UIAction(title: action.title, image: editor.theme.image(action.symbol)) { [weak editor] _ in if let editor { action.action(editor, blocks) } }
         })]
     }
 

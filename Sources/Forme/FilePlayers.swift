@@ -44,7 +44,7 @@ private final class VideoHolder: UIViewController {
 final class AudioPlayerView: UIView, FileContent, BlockPlayer {
     private let url: URL, name: String
     private weak var editor: BlockEditor?
-    private let button = UIButton(type: .custom), slider = TimeSlider(), time = UILabel()
+    private let button = ReachingButton(type: .custom), slider = TimeSlider(), time = UILabel()
     private var length: Double
     private(set) var player: AVPlayer?
     private var ticks: Any?
@@ -64,7 +64,7 @@ final class AudioPlayerView: UIView, FileContent, BlockPlayer {
         slider.minimumTrackTintColor = editor.theme.accent
         slider.accessibilityLabel = "Position"
         slider.addAction(UIAction { [weak self] _ in self?.scrubbed() }, for: .valueChanged)
-        time.font = .monospacedDigitSystemFont(ofSize: CardLook(editor.theme).small.pointSize, weight: .regular)
+        time.font = editor.theme.digits(editor.theme.interfaceFont(CardLook(editor.theme).small.pointSize))
         time.textColor = editor.theme.quiet
         time.textAlignment = .right
         time.isAccessibilityElement = false
@@ -78,7 +78,8 @@ final class AudioPlayerView: UIView, FileContent, BlockPlayer {
     func show(_ file: AttachedFile) {}
 
     private func update() {
-        button.setImage(UIImage(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28)), for: .normal)
+        let theme = editor?.theme ?? BlockTheme()
+        button.setImage(theme.image(isPlaying ? "pause.circle.fill" : "play.circle.fill", size: 32, UIImage.SymbolConfiguration(pointSize: 28)), for: .normal)
         button.accessibilityLabel = isPlaying ? "Pause" : "Play \(name)"
     }
 
@@ -170,7 +171,7 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
     private let url: URL
     private var file: AttachedFile
     private weak var editor: BlockEditor?
-    private let poster = UIImageView(), button = UIButton(type: .custom)
+    private let poster = UIImageView(), button = ReachingButton(type: .custom)
     private(set) var controller: AVPlayerViewController?
     private var holder: UIViewController?
     /// Filling the screen takes this view out of its window, which mustn't count as closing the document.
@@ -183,7 +184,7 @@ final class VideoPlayerView: UIView, FileContent, BlockPlayer, AVPlayerViewContr
         backgroundColor = .black
         poster.contentMode = .scaleAspectFit
         addSubview(poster)
-        button.setImage(UIImage(systemName: "play.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 52)), for: .normal)
+        button.setImage(editor.theme.image("play.circle.fill", size: 60, UIImage.SymbolConfiguration(pointSize: 52)), for: .normal)
         button.tintColor = .white
         button.layer.shadowOpacity = 0.4
         button.layer.shadowRadius = 6

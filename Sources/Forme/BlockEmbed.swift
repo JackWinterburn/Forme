@@ -97,8 +97,9 @@ final class EmbedAttachment: NSTextAttachment {
 
 struct DividerEmbed: BlockEmbed {
     private final class Line: UIView {
+        var color = UIColor.separator
         override func draw(_ rect: CGRect) {
-            UIColor.separator.setFill()
+            color.setFill()
             UIRectFill(CGRect(x: 0, y: bounds.midY.rounded(), width: bounds.width, height: 1))
         }
     }
@@ -107,6 +108,7 @@ struct DividerEmbed: BlockEmbed {
 
     func makeView(_ block: Block, editor: BlockEditor) -> UIView {
         let line = Line()
+        line.color = editor.theme.hairline
         line.backgroundColor = .clear
         line.contentMode = .redraw
         line.isAccessibilityElement = true
@@ -115,7 +117,7 @@ struct DividerEmbed: BlockEmbed {
     }
 
     func draw(_ block: Block, in rect: CGRect, theme: BlockTheme, image: (String) -> URL?) {
-        UIColor.separator.setFill()
+        theme.hairline.setFill()
         UIRectFill(CGRect(x: rect.minX, y: rect.midY.rounded(), width: rect.width, height: 1))
     }
 }
@@ -129,11 +131,11 @@ struct UnknownEmbed: BlockEmbed {
     func makeView(_ block: Block, editor: BlockEditor) -> UIView {
         let label = UILabel()
         label.text = Self.words
-        label.font = .preferredFont(forTextStyle: .subheadline)
-        label.textColor = .secondaryLabel
+        label.font = editor.theme.interfaceFont(15, style: .subheadline)
+        label.textColor = editor.theme.quiet
         label.textAlignment = .center
         label.backgroundColor = .secondarySystemFill
-        label.layer.cornerRadius = 8
+        label.layer.cornerRadius = 10
         label.clipsToBounds = true
         return label
     }

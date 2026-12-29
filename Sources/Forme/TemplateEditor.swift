@@ -77,14 +77,14 @@ public struct TemplateEditor: View {
                         .textFieldStyle(.plain)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
-                        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+                        .background(Color(draft.editor.theme.fill), in: .rect(cornerRadius: 10))
                         .accessibilityIdentifier("templateLabel")
                     Picker("Where the blocks go", selection: $draft.addsAbove) {
                         Text("Add below").tag(false)
                         Text("Add above").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    Text("Each press adds a copy of these blocks").font(.footnote).foregroundStyle(.secondary)
+                    Text("Each press adds a copy of these blocks").font(draft.editor.theme.face(13, style: .footnote)).foregroundStyle(Color(draft.editor.theme.quiet))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -127,7 +127,7 @@ private struct StillEmbed: BlockEmbed {
         view.backgroundColor = .clear
         view.layer.cornerRadius = 8
         view.layer.borderWidth = 1
-        view.layer.borderColor = UIColor.separator.resolvedColor(with: UITraitCollection.current).cgColor
+        view.layer.borderColor = editor.theme.hairline.resolvedColor(with: UITraitCollection.current).cgColor
         view.isAccessibilityElement = true
         view.accessibilityLabel = block.kind.rawValue.capitalized
         update(view, block, editor: editor)

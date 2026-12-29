@@ -10,7 +10,7 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
     private var isFinished = false
 
     let field = Field(), preview = EquationView(), message = UILabel()
-    private let symbols = UIScrollView(), done = UIButton(configuration: .borderedProminent())
+    private let symbols = UIScrollView(), done = ReachingButton(configuration: .filled())
     private var previewHeight: NSLayoutConstraint!, fieldHeight: NSLayoutConstraint!
 
     /// What the buttons put in, with the caret left at the bar. Words selected go there instead.
@@ -34,7 +34,7 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = theme.background
         view.tintColor = theme.accent
 
         preview.accessibilityIdentifier = "equationPreview"
@@ -44,33 +44,39 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
         field.delegate = self
         field.onReturn = { [weak self] in self?.finish() }
         field.onEscape = { [weak self] in self?.cancel() }
-        field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .regular), maximumPointSize: 28)
-        field.backgroundColor = .tertiarySystemFill
+        field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: theme.interfaceFont(16, isMono: true), maximumPointSize: 28)
+        field.tintColor = theme.caret
+        field.backgroundColor = theme.fill
         field.layer.cornerRadius = 10
         field.textContainerInset = UIEdgeInsets(top: 10, left: 7, bottom: 10, right: 7)
         field.accessibilityLabel = "LaTeX"
         field.accessibilityIdentifier = "equationField"
 
-        message.font = .preferredFont(forTextStyle: .footnote)
+        message.font = theme.interfaceFont(13, style: .footnote)
         message.adjustsFontForContentSizeCategory = true
-        message.textColor = .secondaryLabel
+        message.textColor = theme.quiet
         message.numberOfLines = 2
         message.accessibilityIdentifier = "equationProblem"
 
         done.setTitle("Done", for: .normal)
+        done.configuration?.baseForegroundColor = theme.onAccent
+        done.configuration?.baseBackgroundColor = theme.accent
+        let doneFont = theme.interfaceFont(17)
+        done.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var look = $0; look.font = doneFont; return look }
         done.addAction(UIAction { [weak self] _ in self?.finish() }, for: .primaryActionTriggered)
         done.setContentCompressionResistancePriority(.required, for: .horizontal)
         done.setContentHuggingPriority(.required, for: .horizontal)
 
+        let snippetFont = theme.interfaceFont(16, .medium)
         let buttons = UIStackView(arrangedSubviews: Self.snippets.map { snippet in
             var look = UIButton.Configuration.gray()
             look.title = snippet.title
-            look.baseForegroundColor = .label
+            look.baseForegroundColor = theme.text
             look.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 11)
-            look.titleTextAttributesTransformer = .init { var look = $0; look.font = .systemFont(ofSize: 16, weight: .medium); return look }
-            let button = UIButton(configuration: look, primaryAction: UIAction { [weak self] _ in self?.field.put(snippet.text) })
+            look.titleTextAttributesTransformer = .init { var look = $0; look.font = snippetFont; return look }
+            let button = ReachingButton(configuration: look, primaryAction: UIAction { [weak self] _ in self?.field.put(snippet.text) })
             button.accessibilityLabel = snippet.name
-            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             return button
         })
         buttons.spacing = 6
@@ -90,7 +96,7 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             all.topAnchor.constraint(equalTo: area.topAnchor, constant: 14), all.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 14), all.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -14),
-            previewHeight, fieldHeight, bottom.heightAnchor.constraint(equalToConstant: 38),
+            previewHeight, fieldHeight, bottom.heightAnchor.constraint(equalToConstant: 44),
             buttons.leadingAnchor.constraint(equalTo: symbols.contentLayoutGuide.leadingAnchor), buttons.trailingAnchor.constraint(equalTo: symbols.contentLayoutGuide.trailingAnchor),
             buttons.topAnchor.constraint(equalTo: symbols.contentLayoutGuide.topAnchor), buttons.bottomAnchor.constraint(equalTo: symbols.contentLayoutGuide.bottomAnchor),
             buttons.heightAnchor.constraint(equalTo: symbols.frameLayoutGuide.heightAnchor),
@@ -128,7 +134,7 @@ final class EquationEditor: UIViewController, UITextViewDelegate, UIPopoverPrese
         if previewHeight.constant != tall { previewHeight.constant = tall }
         if fieldHeight.constant != lines { fieldHeight.constant = lines }
         field.isScrollEnabled = lines >= 130
-        let height = 14 + tall + 10 + lines + 10 + max(message.sizeThatFits(CGSize(width: width, height: 200)).height, 16).rounded(.up) + 10 + 38 + 14
+        let height = 14 + tall + 10 + lines + 10 + max(message.sizeThatFits(CGSize(width: width, height: 200)).height, 16).rounded(.up) + 10 + 44 + 14
         guard abs(preferredContentSize.height - height) > 0.5 else { return }
         preferredContentSize = CGSize(width: Self.width, height: height)
         sheetPresentationController?.animateChanges { sheetPresentationController?.invalidateDetents() }

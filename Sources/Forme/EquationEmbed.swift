@@ -140,7 +140,7 @@ final class EquationBlockView: UIView, EmbedOptions, UIPointerInteractionDelegat
     }
 
     var options: [UIMenuElement] {
-        [UIMenu(options: .displayInline, children: [UIAction(title: "Edit equation…", image: UIImage(systemName: "function")) { [weak self] _ in self?.edit() }])]
+        [UIMenu(options: .displayInline, children: [UIAction(title: "Edit equation…", image: editor?.theme.image("function")) { [weak self] _ in self?.edit() }])]
     }
 
     @objc private func tapped() { edit() }

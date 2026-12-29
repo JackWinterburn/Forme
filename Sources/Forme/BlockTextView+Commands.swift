@@ -321,25 +321,16 @@ extension BlockTextView {
     /// Asks for an address, and gives back nil to take the link away.
     func askForLink(now: String?, then done: @escaping (String?) -> Void) {
         let schemes = editor?.linkSchemes ?? []
-        let alert = UIAlertController(title: now == nil ? "Add a link" : "Change link", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "example.com"
-            field.text = now
-            field.keyboardType = .URL
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        let field = BlockPrompt.Field("example.com", text: now ?? "", keyboard: .URL, capitalization: .none, correction: .no)
+        var buttons = [BlockPrompt.Button("Cancel", role: .cancel)]
         if let now {
-            if let url = URL(string: now) { alert.addAction(UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.editor?.onOpenLink(url) }) }
-            alert.addAction(UIAlertAction(title: "Remove link", style: .destructive) { _ in done(nil) })
+            if let url = URL(string: now) { buttons.append(.init("Open") { [weak self] _ in self?.editor?.onOpenLink(url) }) }
+            buttons.append(.init("Remove link", role: .delete) { _ in done(nil) })
         }
-        let finish = UIAlertAction(title: "Done", style: .default) { [weak alert] _ in
-            if let link = Self.address(alert?.textFields?.first?.text ?? "", schemes) { done(link) }
-        }
-        alert.addAction(finish)
-        alert.preferredAction = finish
-        present(alert)
+        buttons.append(.init("Done", role: .main) { typed in
+            if let link = Self.address(typed.first ?? "", schemes) { done(link) }
+        })
+        editor?.ask(BlockPrompt(now == nil ? "Add a link" : "Change link", fields: [field], buttons: buttons))
     }
 
     func present(_ controller: UIViewController) {
@@ -417,7 +408,7 @@ extension BlockTextView {
             }
         }
         if container?.block.kind == .tabs { commands += [key("\t", .control, #selector(nextTab)), key("\t", [.control, .shift], #selector(previousTab))] }
-        if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap(\.command.keyCommand) }
+        if !BlockMenu.isInstalled { commands += BlockCommand.shortcuts.compactMap { $0.command.keyCommand(format.theme) } }
         return commands + (super.keyCommands ?? [])
     }
 

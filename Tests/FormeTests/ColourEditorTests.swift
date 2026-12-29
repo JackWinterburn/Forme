@@ -58,7 +58,7 @@ struct ColourEditorTests {
         done.color = .blue
         let typist = Typist([block, done]), theme = typist.editor.theme
         #expect(same(look(typist, .foregroundColor, 0), theme.color(.blue)) && same(look(typist, .foregroundColor, 0, 5), theme.color(.red)))
-        #expect(same(look(typist, .foregroundColor, 0, 8), theme.accent) && same(look(typist, .foregroundColor, 0, 12), theme.color(.green)))
+        #expect(same(look(typist, .foregroundColor, 0, 8), theme.text) && same(look(typist, .foregroundColor, 0, 12), theme.color(.green)))
         #expect(same(look(typist, .foregroundColor, 1), theme.quiet))
     }
 

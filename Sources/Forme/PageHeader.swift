@@ -152,6 +152,7 @@ final class PageHeader: UIView, UIGestureRecognizerDelegate {
         for (button, isMissing) in [(addIcon, settings.icon == nil), (addCover, settings.cover == nil)] {
             button.isHidden = !offers || !isMissing
             guard !button.isHidden else { continue }
+            button.dress(editor.theme)
             button.tintColor = editor.theme.quiet
             button.sizeToFit()
             // In the gap above the words, or beside the icon if that's where there's room.
@@ -221,8 +222,12 @@ extension BlockTextView {
 final class HeaderButton: UIButton {
     static let height: CGFloat = 28, padding: CGFloat = 8
 
+    private var symbol = ""
+    private var isDressed = false
+
     convenience init(_ title: String, _ symbol: String) {
         self.init(type: .system)
+        self.symbol = symbol
         var look = UIButton.Configuration.plain()
         look.title = title
         look.image = UIImage(systemName: symbol)
@@ -238,6 +243,19 @@ final class HeaderButton: UIButton {
         isPointerInteractionEnabled = true
         isHidden = true
         accessibilityIdentifier = title
+    }
+
+    /// Takes on the app's typeface and drawings, once there's a theme to ask.
+    func dress(_ theme: BlockTheme) {
+        guard !isDressed else { return }
+        isDressed = true
+        configuration?.image = theme.image(symbol, size: 14, UIImage.SymbolConfiguration(pointSize: 12))
+        let font = theme.interfaceFont(13)
+        configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { words in
+            var words = words
+            words.font = font
+            return words
+        }
     }
 
     /// Taller to a finger than it looks. Not much further down, where the words are.

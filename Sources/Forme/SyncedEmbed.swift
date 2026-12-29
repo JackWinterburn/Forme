@@ -21,7 +21,7 @@ struct SyncedEmbed: PartsEmbed {
 }
 
 final class SyncedView: PartsView, EmbedOptions {
-    let badge = UIButton(type: .system)
+    let badge = ReachingButton(type: .system)
 
     var options: [UIMenuElement] { editor?.view.syncedMenu(block.id) ?? [] }
 
@@ -30,9 +30,10 @@ final class SyncedView: PartsView, EmbedOptions {
 
     override func arranged() {
         if badge.superview == nil {
-            layer.cornerRadius = 8
+            layer.cornerRadius = 12
             layer.borderWidth = 1
-            badge.setImage(UIImage(systemName: SyncedCommand.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .medium)), for: .normal)
+            let theme = editor?.theme ?? BlockTheme()
+            badge.setImage(theme.image(SyncedCommand.symbol, size: 17, UIImage.SymbolConfiguration(textStyle: .footnote, scale: .medium)), for: .normal)
             badge.accessibilityLabel = "Synced block options"
             badge.accessibilityIdentifier = "syncedOptions"
             badge.isPointerInteractionEnabled = true
@@ -47,8 +48,7 @@ final class SyncedView: PartsView, EmbedOptions {
 
     override func caretChanged() {
         guard let theme = editor?.theme else { return }
-        let color = hasCaret ? theme.accent : theme.faint
-        traitCollection.performAsCurrent { layer.borderColor = color.withAlphaComponent(hasCaret ? 0.7 : 0.5).cgColor }
+        traitCollection.performAsCurrent { layer.borderColor = (hasCaret ? theme.accent.withAlphaComponent(0.7) : theme.edge).cgColor }
         badge.tintColor = hasCaret ? theme.accent : theme.quiet
     }
 }
@@ -181,7 +181,7 @@ extension BlockTextView {
         let groups: [[SyncedCommand]] = (inside ? [[.moveOut]] : []) + [[.copy, .moveUp, .moveDown], [.unsync, .delete]]
         var menus: [UIMenuElement] = groups.map { group in
             UIMenu(options: .displayInline, children: group.map { command in
-                UIAction(title: command.title, image: UIImage(systemName: command.symbol), attributes: command == .delete ? .destructive : []) { [weak self] _ in
+                UIAction(title: command.title, image: editor?.theme.image(command.symbol), attributes: command == .delete ? .destructive : []) { [weak self] _ in
                     self?.root.run(command, synced: id, blocks: blocks)
                 }
             })

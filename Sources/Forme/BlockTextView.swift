@@ -137,7 +137,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         textLayoutManager?.delegate = self
         (textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = self
         backgroundColor = theme.background
-        tintColor = theme.accent
+        tintColor = theme.caret
         font = theme.font(.paragraph)
         textContainer.lineFragmentPadding = 0
         alwaysBounceVertical = true
@@ -322,7 +322,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         self.format = format
         PartHeights.forget()
         backgroundColor = theme.background
-        tintColor = theme.accent
+        tintColor = theme.caret
         // They were made to match the old one.
         for entry in embedViews.values { entry.view.removeFromSuperview() }
         embedViews = [:]
@@ -832,7 +832,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
                 button.center = CGPoint(x: min(origin.x + textContainerInset.left + line.maxX + 18, bounds.width - 16), y: origin.y + textContainerInset.top + line.midY)
                 let label = isFolded ? "Unfold section" : "Fold section"
                 if button.accessibilityLabel != label {
-                    button.setImage(UIImage(systemName: isFolded ? "chevron.right" : "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)), for: .normal)
+                    button.setImage(theme.image(isFolded ? "chevron.right" : "chevron.down", size: 16, UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)), for: .normal)
                     button.accessibilityLabel = label
                 }
                 button.tintColor = isFolded ? theme.accent : theme.faint
@@ -864,7 +864,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     private func makeCheckbox(_ id: UUID) -> UIButton {
         // The box itself is drawn with the text. This only takes the taps.
-        let button = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleDone(id) })
+        let button = ReachingButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleDone(id) })
         button.accessibilityTraits = .button
         button.isPointerInteractionEnabled = true
         addSubview(button)
@@ -873,7 +873,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     private func makeFold(_ id: UUID) -> UIButton {
-        let button = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleFold(id) })
+        let button = ReachingButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleFold(id) })
         button.isPointerInteractionEnabled = true
         addSubview(button)
         folds[id] = button

@@ -19,32 +19,13 @@ public struct FormatBar: View {
         }
     }
 
+    private var theme: BlockTheme { editor.theme }
+
     private var buttons: some View {
         HStack(spacing: 0) {
-            button(.addBlock)
-            Menu {
-                Picker("Turn into", selection: Binding { editor.state.kind } set: { kind in if let kind, kind != editor.state.kind { editor.run(.turnInto(kind)) } }) {
-                    ForEach(BlockCommand.kinds, id: \.self) { kind in
-                        Label { Text(BlockCommand.turnInto(kind).title) } icon: { Image(uiImage: BlockCommand.turnInto(kind).image) }.tag(Optional(kind))
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(editor.state.kind.map { BlockCommand.turnInto($0).title } ?? "Mixed").font(.subheadline.weight(.medium)).lineLimit(1).fixedSize()
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 40)
-                .contentShape(.rect)
-            }
-            .accessibilityLabel("Turn into")
-            .disabled(editor.state.kind?.isText == false)
-            if let table = editor.state.table {
-                Menu { TableMenuItems(groups: TableCommand.menu(table)) { editor.run(.table($0)) } } label: {
-                    Image(systemName: "tablecells").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(.circle)
-                }
-                .accessibilityLabel("Table")
-            }
+            addButton
+            turnMenu
+            if let table = editor.state.table { tableMenu(table) }
             separator
             ForEach([TextStyle.bold, .italic, .underline, .strikethrough, .highlight, .code], id: \.self) { button(.style($0), isOn: editor.state.styles.contains($0)) }
             ColorButton(editor: editor)
@@ -58,20 +39,61 @@ public struct FormatBar: View {
                 button(.addImage)
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(Color(theme.text))
         .buttonStyle(.plain)
     }
 
-    private var separator: some View { Divider().frame(height: 22).padding(.horizontal, 4) }
+    private var addButton: some View {
+        Button { editor.run(.addBlock) } label: {
+            HStack(spacing: 6) {
+                theme.picture(BlockCommand.addBlock.symbol, size: 20).font(theme.face(16, .medium, style: nil))
+                Text("Add").font(theme.face(15, .medium, style: .subheadline)).lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(BlockCommand.addBlock.title)
+        .help(BlockCommand.addBlock.title)
+    }
+
+    private var turnMenu: some View {
+        Menu {
+            Picker("Turn into", selection: Binding { editor.state.kind } set: { kind in if let kind, kind != editor.state.kind { editor.run(.turnInto(kind)) } }) {
+                ForEach(BlockCommand.kinds, id: \.self) { kind in
+                    Label { Text(BlockCommand.turnInto(kind).title) } icon: { Image(uiImage: BlockCommand.turnInto(kind).icon(in: theme)) }.tag(Optional(kind))
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(editor.state.kind.map { BlockCommand.turnInto($0).title } ?? "Mixed").font(theme.face(15, .medium, style: .subheadline)).lineLimit(1).fixedSize()
+                theme.picture("chevron.up.chevron.down", size: 13).font(theme.face(11, style: nil))
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Turn into")
+        .disabled(editor.state.kind?.isText == false)
+    }
+
+    private func tableMenu(_ table: TableState) -> some View {
+        Menu { TableMenuItems(theme: theme, groups: TableCommand.menu(table)) { editor.run(.table($0)) } } label: {
+            theme.picture("tablecells", size: 20).font(theme.face(16, .medium, style: nil)).frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .accessibilityLabel("Table")
+    }
+
+    private var separator: some View { Rectangle().fill(Color(theme.hairline)).frame(width: 1, height: 22).padding(.horizontal, 4) }
 
     private func button(_ command: BlockCommand, isOn: Bool = false) -> some View {
         Button { editor.run(command) } label: {
-            Image(systemName: command.symbol)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .frame(width: 40, height: 40)
-                .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .circle)
-                .contentShape(.circle)
+            theme.picture(command.symbol, size: 20)
+                .font(theme.face(16, .medium, style: nil))
+                .foregroundStyle(Color(isOn ? theme.onAccent : theme.text))
+                .frame(width: 44, height: 44)
+                .background(isOn ? Color(theme.accent) : .clear, in: .rect(cornerRadius: 12))
+                .contentShape(.rect)
         }
         .accessibilityLabel(command.title)
         .accessibilityAddTraits(isOn ? .isSelected : [])

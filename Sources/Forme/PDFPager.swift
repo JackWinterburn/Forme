@@ -48,7 +48,7 @@ final class PDFPager: UIView, FileContent {
     private var file: AttachedFile
     private let page = UIImageView()
     private let label = UILabel()
-    private let back = UIButton(type: .custom), on = UIButton(type: .custom)
+    private let back = ReachingButton(type: .custom), on = ReachingButton(type: .custom)
     private(set) var index = 0
     private var count: Int
     private var drawn: (index: Int, width: CGFloat)?
@@ -72,7 +72,7 @@ final class PDFPager: UIView, FileContent {
             page.addGestureRecognizer(swipe)
         }
         for (button, symbol, title, step) in [(back, "chevron.left", "Previous page", -1), (on, "chevron.right", "Next page", 1)] {
-            button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
+            button.setImage(theme.image(symbol, size: 19, UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)), for: .normal)
             button.tintColor = theme.accent
             button.accessibilityLabel = title
             button.isPointerInteractionEnabled = true

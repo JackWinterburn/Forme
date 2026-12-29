@@ -50,6 +50,6 @@ final class SlashMenu: PickMenu {
 
     override func picked(_ index: Int) { onPick(shown[index]) }
 
-    private func rebuild() { offer(shown.map { Item(title: $0.title, detail: $0.typed, isTyped: true, image: $0.image) }) }
+    private func rebuild() { offer(shown.map { Item(title: $0.title, detail: $0.typed, isTyped: true, image: $0.icon(in: theme)) }) }
 }
 #endif

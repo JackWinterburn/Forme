@@ -46,12 +46,13 @@ final class TabsView: PartsView, EmbedOptions {
 
 /// The names of the tabs, in a row that scrolls if there are many.
 final class TabBar: UIScrollView {
+    /// The height of the names follows the size of the reader's words, whoever's typeface they're in.
     private static var font: UIFont { .preferredFont(forTextStyle: .subheadline) }
     /// Room for a finger, whatever the size of the words.
     static var height: CGFloat { (max(font.lineHeight + 14, 34) + 10).rounded() }
 
     private var buttons: [TabButton] = []
-    private let add = UIButton(type: .system)
+    private let add = ReachingButton(type: .system)
     private let line = UIView()
     private var shown: String?
     private weak var editor: BlockEditor?
@@ -67,9 +68,7 @@ final class TabBar: UIScrollView {
         accessibilityTraits = .tabBar
         accessibilityContainerType = .semanticGroup
         accessibilityLabel = "Tabs"
-        line.backgroundColor = .separator
         addSubview(line)
-        add.setImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .medium)), for: .normal)
         add.accessibilityLabel = "Add a tab"
         add.isPointerInteractionEnabled = true
         add.addAction(UIAction { [weak self] _ in
@@ -96,7 +95,7 @@ final class TabBar: UIScrollView {
         }
         for (index, (button, part)) in zip(buttons, parts).enumerated() {
             button.part = part
-            button.show(block.tabTitle(part), Self.font, isOpen: part == open, theme)
+            button.show(block.tabTitle(part), theme.interfaceFont(15, style: .subheadline), isOpen: part == open, theme)
             // Pressing the one that's open has nowhere else to go.
             button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak editor] give in give(editor?.view.tabMenu(block.id, part, inTab: false) ?? []) }])
             button.showsMenuAsPrimaryAction = part == open
@@ -107,6 +106,8 @@ final class TabBar: UIScrollView {
             }
         }
         add.tintColor = theme.quiet
+        add.setImage(theme.image("plus", size: 17, UIImage.SymbolConfiguration(textStyle: .footnote, scale: .medium)), for: .normal)
+        line.backgroundColor = theme.hairline
         let isNew = shown != open
         shown = open
         arrange()
@@ -121,8 +122,8 @@ final class TabBar: UIScrollView {
             button.frame = CGRect(x: x, y: 0, width: width, height: height)
             x += width + 4
         }
-        add.frame = CGRect(x: x, y: 0, width: 40, height: height)
-        contentSize = CGSize(width: x + 40, height: bounds.height)
+        add.frame = CGRect(x: x, y: 0, width: 44, height: height)
+        contentSize = CGSize(width: x + 44, height: bounds.height)
         line.frame = CGRect(x: -500, y: bounds.height - 6, width: max(contentSize.width, bounds.width) + 1000, height: 1 / max(traitCollection.displayScale, 1))
     }
 
@@ -154,15 +155,22 @@ private final class TabButton: UIButton {
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
+    /// Reaches down to the line under the names, as there's nothing above to reach into.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        CGRect(x: 0, y: 0, width: bounds.width, height: max(bounds.height, 44)).contains(point)
+    }
+
     func show(_ title: String, _ font: UIFont, isOpen: Bool, _ theme: BlockTheme) {
         var look = UIButton.Configuration.plain()
         look.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
         look.titleLineBreakMode = .byTruncatingTail
-        let font = isOpen ? UIFont(descriptor: font.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]]), size: font.pointSize) : font
+        let heavy = theme.fonts?(.standard, true, font.pointSize, .semibold, false)
+            ?? UIFont(descriptor: font.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]]), size: font.pointSize)
+        let font = isOpen ? heavy : font
         look.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: font]))
-        look.baseForegroundColor = isOpen ? theme.text : theme.quiet
-        look.background.backgroundColor = isOpen ? theme.fill : .clear
-        look.background.cornerRadius = 8
+        look.baseForegroundColor = isOpen ? theme.onAccent : theme.quiet
+        look.background.backgroundColor = isOpen ? theme.accent : .clear
+        look.background.cornerRadius = 10
         configuration = look
         accessibilityLabel = title
         accessibilityTraits = isOpen ? [.button, .selected] : .button
@@ -325,18 +333,9 @@ extension BlockTextView {
 
     private func askForName(of part: String, in id: UUID) {
         guard let block = block(id), let index = block.parts.firstIndex(where: { $0.id == part }) else { return }
-        let alert = UIAlertController(title: "Rename tab", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "Tab \(index + 1)"
-            field.text = block.parts[index].name
-            field.autocapitalizationType = .sentences
-            field.clearButtonMode = .whileEditing
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        let finish = UIAlertAction(title: "Done", style: .default) { [weak self, weak alert] _ in self?.rename(tab: part, of: id, to: alert?.textFields?.first?.text ?? "") }
-        alert.addAction(finish)
-        alert.preferredAction = finish
-        present(alert)
+        let field = BlockPrompt.Field("Tab \(index + 1)", text: block.parts[index].name, clears: true)
+        let done = BlockPrompt.Button("Done", role: .main) { [weak self] typed in self?.rename(tab: part, of: id, to: typed.first ?? "") }
+        editor?.ask(BlockPrompt("Rename tab", fields: [field], buttons: [.init("Cancel", role: .cancel), done]))
     }
 
     func rename(tab part: String, of id: UUID, to name: String) {
@@ -352,7 +351,7 @@ extension BlockTextView {
         let blocks = inTab ? editor.map { $0.text.ids(in: $0.text.family(of: $0.text.editable($0.text.selectedRange))) } ?? [] : []
         return groups.map { group in
             UIMenu(options: .displayInline, children: group.filter { root.canRun($0, tab: part, of: id) }.map { command in
-                UIAction(title: command.title, image: UIImage(systemName: command.symbol), attributes: command == .delete || command == .deleteAll ? .destructive : []) { [weak self] _ in
+                UIAction(title: command.title, image: editor?.theme.image(command.symbol), attributes: command == .delete || command == .deleteAll ? .destructive : []) { [weak self] _ in
                     self?.root.run(command, tab: part, of: id, blocks: blocks)
                 }
             })

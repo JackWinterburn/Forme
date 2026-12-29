@@ -72,7 +72,7 @@ extension BlockTextView {
             let label = isFolded ? "Unfold toggle" : "Fold toggle"
             if button.accessibilityLabel != label {
                 button.accessibilityLabel = label
-                button.setImage(UIImage(systemName: isFolded ? "arrowtriangle.right.fill" : "arrowtriangle.down.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11)), for: .normal)
+                button.setImage(theme.image(isFolded ? "arrowtriangle.right.fill" : "arrowtriangle.down.fill", size: 14, UIImage.SymbolConfiguration(pointSize: 11)), for: .normal)
             }
             button.tintColor = info.color.map(theme.color) ?? (isFolded ? theme.accent : theme.quiet)
             guard fragment.attributes[.hollow] != nil else { continue }
@@ -94,7 +94,7 @@ extension BlockTextView {
     }
 
     private func makeToggle(_ id: UUID) -> UIButton {
-        let button = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleFold(id) })
+        let button = ReachingButton(type: .custom, primaryAction: UIAction { [weak self] _ in self?.toggleFold(id) })
         button.isPointerInteractionEnabled = true
         button.accessibilityIdentifier = "toggle"
         addSubview(button)

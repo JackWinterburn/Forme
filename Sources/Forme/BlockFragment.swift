@@ -78,12 +78,13 @@ final class BlockFragment: NSTextLayoutFragment {
         switch info.kind {
         case .quote:
             let words = textBounds
-            (tint ?? theme.faint).setFill()
+            // Paper keeps the drawing it had, so what's printed doesn't change.
+            (tint ?? (theme.hasControls ? theme.accent : theme.faint)).setFill()
             let left = CGFloat(info.indent) * BlockTheme.indentStep - layoutFragmentFrame.minX
             UIBezierPath(roundedRect: CGRect(x: point.x + left, y: point.y + words.minY, width: 3, height: words.height), cornerRadius: 1.5).fill()
         case .code, .callout:
-            (info.background.map { theme.background($0) } ?? theme.fill).setFill()
-            UIBezierPath(roundedRect: panel(info).offsetBy(dx: point.x, dy: point.y), cornerRadius: 10).fill()
+            (info.background.map { theme.background($0) } ?? (info.kind == .callout ? theme.callout : theme.fill)).setFill()
+            UIBezierPath(roundedRect: panel(info).offsetBy(dx: point.x, dy: point.y), cornerRadius: theme.hasControls ? 12 : 10).fill()
             if info.kind == .callout { drawIcon(info, at: point, size: font.pointSize) }
         case .bullet:
             guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y) else { return }
@@ -115,15 +116,39 @@ final class BlockFragment: NSTextLayoutFragment {
             triangle.fill()
         case .todo:
             let isDone = info.props["done"]?.bool == true
+            if theme.hasControls { return drawBox(isDone, at: point, tint: tint) }
             // The words start no further in when they're large.
             symbol(isDone ? "checkmark.square.fill" : "square", at: point, size: min(font.pointSize * 1.05, BlockTheme.indentStep * 0.8), tint ?? (isDone ? theme.accent : theme.quiet))
         default: break
         }
     }
 
+    /// A to-do's box, ticked when it's done.
+    private func drawBox(_ isDone: Bool, at point: CGPoint, tint: UIColor?) {
+        guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y) else { return }
+        let box = CGRect(x: rect.minX, y: rect.midY - 11, width: 22, height: 22)
+        guard isDone else {
+            (tint ?? theme.edge).setStroke()
+            let outline = UIBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 5)
+            outline.lineWidth = 2
+            return outline.stroke()
+        }
+        (tint ?? theme.accent).setFill()
+        UIBezierPath(roundedRect: box, cornerRadius: 6).fill()
+        let tick = UIBezierPath()
+        tick.move(to: CGPoint(x: box.minX + 5.5, y: box.minY + 11.5))
+        tick.addLine(to: CGPoint(x: box.minX + 9.5, y: box.minY + 15.5))
+        tick.addLine(to: CGPoint(x: box.minX + 16.5, y: box.minY + 7))
+        tick.lineWidth = 2.5
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        theme.onAccent.setStroke()
+        tick.stroke()
+    }
+
     func symbol(_ name: String, at point: CGPoint, size: CGFloat, _ color: UIColor) {
         guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y),
-              let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size))?.withTintColor(color, renderingMode: .alwaysOriginal)
+              let image = theme.image(name, size: size)?.withTintColor(color, renderingMode: .alwaysOriginal)
         else { return }
         let place = CGPoint(x: rect.minX, y: rect.midY - image.size.height / 2)
         guard flattensSymbols else { return image.draw(at: place) }
