@@ -25,7 +25,9 @@ struct TableTests {
         #expect(loose[0].table == BlockTable([["a", "b"], ["1", "2"]]) && loose.count == 4, "\(loose)")
         let html = HTML.read("<p>x</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><p>one</p><p>two</p></td><td><b>c</b></td></tr><tr><td colspan=2>wide</td></tr></tbody></table><p>y</p>")
         #expect(html.map(\.kind) == [.paragraph, .table, .paragraph])
-        #expect(html[1].table == BlockTable([["A", "B"], ["one\ntwo", RichText([.init("c", [.bold])])], ["wide", ""]]))
+        var expected = BlockTable([["A", "B"], ["one\ntwo", RichText([.init("c", [.bold])])], ["wide", ""]])
+        expected.merge(.init(rows: 2..<3, columns: 0..<2))
+        #expect(html[1].table == expected)
         // One column is only there to lay a page out.
         #expect(HTML.read("<table><tr><td><h1>Title</h1></td></tr><tr><td>words</td></tr></table>").map(\.kind) == [.paragraph, .paragraph])
         // Whatever is written, nothing is lost or crashes.

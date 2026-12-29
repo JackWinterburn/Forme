@@ -3,14 +3,30 @@ import Foundation
 /// What's in a table. Kept in the block's `props`, so to anything that doesn't know about tables it's just another block.
 public struct BlockTable: Hashable, Sendable {
     /// Never empty, and every row as long as the others.
-    public private(set) var rows: [[RichText]]
+    public internal(set) var rows: [[RichText]]
     /// The first row says what the columns are.
     public var hasHeader: Bool
+    /// The first column says what the rows are.
+    public var hasHeaderColumn = false
+    /// Exactly as wide as the page, however narrow that makes the columns.
+    public var fitsWidth = false
+    /// How wide each column was made, or nil for one that looks after itself. In points beside words of `BlockTable.textSize`,
+    /// not a share of the page: a column is as wide as its words need, and those are as big on a phone as on a Mac.
+    public internal(set) var widths: [Double?]
+    /// Cells joined into one, in reading order. They never overlap, and only the first cell of each has words.
+    public internal(set) var merges: [Area] = []
+    /// What else is known about each cell, such as its colour, and anything a newer version put there.
+    var details: [[[String: JSONValue]]]
+
+    /// The size of words that `widths` are for.
+    public static let textSize = 17.0
 
     public init(_ rows: [[RichText]], hasHeader: Bool = true) {
         let width = max(rows.map(\.count).max() ?? 0, 1)
         self.rows = rows.isEmpty ? [[RichText()]] : rows.map { $0 + Array(repeating: RichText(), count: width - $0.count) }
         self.hasHeader = hasHeader
+        widths = Array(repeating: nil, count: width)
+        details = Array(repeating: Array(repeating: [:], count: width), count: max(rows.count, 1))
     }
 
     public init(rows: Int, columns: Int) { self.init(Array(repeating: Array(repeating: RichText(), count: max(columns, 1)), count: max(rows, 1))) }
@@ -18,6 +34,11 @@ public struct BlockTable: Hashable, Sendable {
     public init(_ block: Block) {
         let rows: [[RichText]] = (block.props["rows"]?.array ?? []).map { ($0.array ?? []).map(RichText.init(json:)) }
         self.init(rows, hasHeader: block.props["header"]?.bool ?? false)
+        hasHeaderColumn = block.props["headerColumn"]?.bool ?? false
+        fitsWidth = block.props["fitsWidth"]?.bool ?? false
+        for (column, width) in (block.props["widths"]?.array ?? []).enumerated() { setWidth(width.number, column: column) }
+        readCells(block.props["cells"]?.array ?? [])
+        readMerges(block.props["merges"]?.array ?? [])
     }
 
     public var columnCount: Int { rows[0].count }
@@ -25,29 +46,40 @@ public struct BlockTable: Hashable, Sendable {
 
     public subscript(row: Int, column: Int) -> RichText {
         get { rows[row][column] }
-        set { rows[row][column] = newValue }
+        set {
+            // Words are never put where they can't be seen.
+            if isCovered(row, column) { unmerge(Area(row: row, column: column)) }
+            rows[row][column] = newValue
+        }
     }
 
-    public mutating func insertRow(at index: Int) { rows.insert(Array(repeating: RichText(), count: columnCount), at: min(max(index, 0), rows.count)) }
-    public mutating func insertColumn(at index: Int) { for row in rows.indices { rows[row].insert(RichText(), at: min(max(index, 0), rows[row].count)) } }
+    public func isHeader(_ row: Int, _ column: Int) -> Bool { (hasHeader && row == 0) || (hasHeaderColumn && column == 0) }
 
-    /// The last row or column can't go; take the block away instead.
-    public mutating func removeRow(at index: Int) { if rows.count > 1, rows.indices.contains(index) { rows.remove(at: index) } }
-    public mutating func removeColumn(at index: Int) {
-        guard columnCount > 1, rows[0].indices.contains(index) else { return }
-        for row in rows.indices { rows[row].remove(at: index) }
+    /// Nil goes back to a width that looks after itself.
+    public mutating func setWidth(_ width: Double?, column: Int) {
+        guard widths.indices.contains(column) else { return }
+        widths[column] = width.flatMap { $0.isFinite ? min(max($0.rounded(), 40), 2000) : nil }
     }
 
     /// Writes cells over those from one corner on, adding rows and columns if they don't fit.
     public mutating func fill(_ cells: [[RichText]], row: Int, column: Int) {
         while rows.count < row + cells.count { insertRow(at: rows.count) }
         while columnCount < column + (cells.map(\.count).max() ?? 0) { insertColumn(at: columnCount) }
-        for (down, line) in cells.enumerated() { for (along, cell) in line.enumerated() { rows[row + down][column + along] = cell } }
+        for (down, line) in cells.enumerated() { for (along, cell) in line.enumerated() { self[row + down, column + along] = cell } }
     }
 
+    static let keys = ["rows", "header", "headerColumn", "fitsWidth", "widths", "cells", "merges"]
+
+    /// Only what's used is written, so a plain table is the same as it always was.
     var props: [String: JSONValue] {
         var props: [String: JSONValue] = ["rows": .array(rows.map { .array($0.map(\.json)) })]
         if hasHeader { props["header"] = .bool(true) }
+        if hasHeaderColumn { props["headerColumn"] = .bool(true) }
+        if fitsWidth { props["fitsWidth"] = .bool(true) }
+        if widths.contains(where: { $0 != nil }) { props["widths"] = .array(widths.map { $0.map(JSONValue.number) ?? .null }) }
+        let cells = cellsWritten, merges = mergesWritten
+        if !cells.isEmpty { props["cells"] = .array(cells) }
+        if !merges.isEmpty { props["merges"] = .array(merges) }
         return props
     }
 }
@@ -58,11 +90,14 @@ extension Block {
     /// Nil for other kinds.
     public var table: BlockTable? {
         get { kind == .table ? BlockTable(self) : nil }
-        set { if let newValue { props.merge(newValue.props) { $1 }; if !newValue.hasHeader { props["header"] = nil } } }
+        set {
+            guard let new = newValue?.props else { return }
+            for key in BlockTable.keys { props[key] = new[key] }
+        }
     }
 
     /// Everything written in the block, wherever it's kept.
-    public var texts: [RichText] { [text] + (table?.rows.flatMap(\.self) ?? []) + templateBlocks.flatMap(\.texts) }
+    public var texts: [RichText] { [text] + (caption.map { [$0] } ?? []) + (table?.rows.flatMap(\.self) ?? []) + templateBlocks.flatMap(\.texts) }
 }
 
 extension RichText {

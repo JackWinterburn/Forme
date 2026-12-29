@@ -99,9 +99,23 @@ In a PDF, `BlockEmbed.links` says which parts of an embed lead to which blocks. 
 
 ## Tables
 
-A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document.
+A table is an embed whose cells are small text views. Its rows are in the block's `props`, so a table is merged as one block. While a cell has the keyboard, `BlockTextView.field` points to it, and the format bar and shortcuts go there instead of to the document. `WordField` is what a cell and an image's caption have in common; use it for any other words kept outside the text.
 
 Moving to another cell waits until the keyboard has finished with Tab or Return. Moving at once makes it carry on with what it knew about the old cell, such as a capital that was due.
+
+`BlockTable` keeps the rest beside the rows, and writes each only if it's used, so a plain table is saved as it always was:
+
+- **Widths** are in points beside 17-point words, not shares of the page. A column is as wide as its words need, and those are as big on a phone as on a Mac. Null is a column that looks after itself; those share what's left. **Fit to width** is a mark, not a set of widths, so it fits every screen.
+- **Colours** are kept by cell. Colouring a column colours its cells, and a new row carries on any colour that runs all the way down one.
+- **Joined cells** are rectangles that never overlap. Joining cells puts all their words in the first, and the cells beneath have none. Every change to a table goes through `BlockTable`, which keeps this true: a row put inside a joined cell makes it taller, words outlive the row they were in, and rows held together move together. If an older version writes in a covered cell, the cells come apart, because words nobody can see are lost.
+
+Several cells are chosen with Shift and a click or an arrow, by dragging a pointer, or with **Select cells**, which has corners to drag. The caret stays in the first one, so the usual commands still have somewhere to go.
+
+## Images
+
+- **Size** is `scale`, the share of the column the image takes up. Without it, an image is its own size or as much of it as fits.
+- **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
+- **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
 ## Folding
 
