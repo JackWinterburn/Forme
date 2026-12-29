@@ -230,6 +230,18 @@ struct FindTests {
         }
     }
 
+    /// The last block of a text has one line more than was written, which coloured code used to draw.
+    @Test func codeAtTheEndIsDrawnOnce() throws {
+        var columns = Block.columns(2)
+        let code = Block(.code, "let a = 1\n\tlet pear = 2", props: ["language": .string("swift")])
+        columns.setContents([code], of: columns.parts[0].id)
+        let typist = Typist([columns])
+        typist.window.makeKeyAndVisible()
+        layOut(typist)
+        let fragment = try #require(typist.view.partTexts.first?.visibleBlocks().first?.fragment)
+        #expect(fragment.writtenLines.map(\.characterRange) == [NSRange(location: 0, length: 10), NSRange(location: 10, length: fragment.writtenLines.last?.characterRange.length ?? 0)])
+    }
+
     @Test func wholeWordsAndCapitals() {
         func found(_ query: String, _ words: String, _ method: UITextSearchOptions.WordMatchMethod, _ options: NSString.CompareOptions = .caseInsensitive) -> [Int] {
             DocumentSearch.ranges(of: query, in: words, options, method).map(\.location)
