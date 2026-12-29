@@ -32,13 +32,19 @@ public enum Markdown {
                 let fence = code.contains("```") ? "````" : "```"
                 result += fence + "\n" + code + "\n" + fence
             case .divider: result += "---"
-            case .image: result += "![\(block.text.plain)](\(image(block.source ?? "")))"
+            case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
             case .table: result += table(BlockTable(block))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
             previous = block
         }
         return result
+    }
+
+    /// A caption goes where Markdown has an image's title, so it comes back as one.
+    private static func title(_ caption: RichText?) -> String {
+        guard let caption, !caption.isEmpty else { return "" }
+        return " \"\(inline(caption).replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "\\\""))\""
     }
 
     /// The first row has to be the header, whether or not it looks like one.
@@ -209,8 +215,10 @@ public enum Markdown {
                 levels = []
                 continue
             }
-            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)/) {
-                blocks.append(Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))]))
+            if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\((\S+?)(?:\s+"((?:[^"\\]|\\.)*)")?\)/) {
+                var block = Block(.image, RichText(String(image.1)), props: ["source": .string(String(image.2))])
+                if let title = image.3, !title.isEmpty { block.caption = parse(String(title)) }
+                blocks.append(block)
                 levels = []
                 continue
             }

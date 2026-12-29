@@ -7,7 +7,9 @@ import Foundation
 public enum HTML {
     // MARK: Writing
 
-    public static func write(_ blocks: [Block]) -> String {
+    /// `image` gives the address to write for an image's source, or nil to leave the picture out, as when it's a file only this
+    /// app has.
+    public static func write(_ blocks: [Block], image: (String) -> String? = { isSafe($0) ? $0 : nil }) -> String {
         var result = ""
         var open: [String] = []
         for block in blocks {
@@ -33,13 +35,8 @@ public enum HTML {
             case .callout: result += "<aside>\(text)</aside>"
             case .code: result += "<pre><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
-            case .image: break
-            case .table:
-                let table = BlockTable(block)
-                result += "<table>" + table.rows.enumerated().map { index, row in
-                    let tag = index == 0 && table.hasHeader ? "th" : "td"
-                    return "<tr>" + row.map { "<\(tag)>\(inline($0))</\(tag)>" }.joined() + "</tr>"
-                }.joined() + "</table>"
+            case .image: result += figure(block, source: block.source.flatMap(image), inline: inline)
+            case .table: result += table(BlockTable(block), inline: inline)
             default: result += "<p>\(text)</p>"
             }
         }
@@ -58,7 +55,7 @@ public enum HTML {
         }.joined()
     }
 
-    private static func escaped(_ text: String) -> String {
+    static func escaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
@@ -88,7 +85,7 @@ public enum HTML {
         private var done = false
         private var pendingSpace = false
         /// The table being read. One inside another is just part of the cell it's in.
-        private var table: (rows: [[RichText]], hasHeader: Bool, depth: Int)?
+        private var table: TableReader?
 
         private static let blockTags: Set<String> = [
             "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "aside", "pre", "hr", "table", "tr", "section",
@@ -150,19 +147,13 @@ public enum HTML {
                 return
             case "table":
                 finish()
-                if table == nil { table = ([], false, stack.count) }
+                if table == nil { table = TableReader(depth: stack.count) }
             case "tr" where isOwnTable:
                 finish()
-                table?.rows.append([])
+                table?.startRow()
             case "td" where isOwnTable, "th" where isOwnTable:
                 finish()
-                if table?.rows.isEmpty == true { table?.rows.append([]) }
-                if name == "th", table?.rows.count == 1 { table?.hasHeader = true }
-                let span = min(max(Int(tag.attributes["colspan"] ?? "") ?? 1, 1), 50)
-                var row = table?.rows.popLast() ?? []
-                column = row.count
-                row += Array(repeating: RichText(), count: span)
-                table?.rows.append(row)
+                column = table?.startCell(name, tag.attributes)
             default: break
             }
             guard !Self.voidTags.contains(name) else { return }
@@ -217,13 +208,7 @@ public enum HTML {
         private mutating func endTable() {
             guard let table else { return }
             (self.table, column) = (nil, nil)
-            let rows = table.rows.filter { !$0.isEmpty }
-            // Web pages and emails use tables of one column to lay things out.
-            if rows.contains(where: { $0.count > 1 }) {
-                blocks.append(.table(BlockTable(rows, hasHeader: table.hasHeader)))
-            } else {
-                blocks += rows.flatMap(\.self).filter { !$0.isEmpty }.map { Block(.paragraph, $0) }
-            }
+            blocks += table.blocks
         }
 
         private mutating func add(_ string: String) {
@@ -270,7 +255,7 @@ public enum HTML {
             }
             guard !body.isEmpty else { return }
             if let column, let table, let row = table.rows.last, row.indices.contains(column) {
-                self.table?.rows[table.rows.count - 1][column] = row[column].isEmpty ? body : .joined([row[column], body])
+                self.table?.add(body, column: column)
                 (kind, done) = (nil, false)
                 return
             }
@@ -339,7 +324,7 @@ public enum HTML {
     }
 
     /// Only links that open something, so nothing pasted can carry a script.
-    static func isSafe(_ link: String) -> Bool {
+    @usableFromInline static func isSafe(_ link: String) -> Bool {
         guard let scheme = URL(string: link)?.scheme?.lowercased() else { return false }
         return ["http", "https", "mailto", "tel"].contains(scheme)
     }

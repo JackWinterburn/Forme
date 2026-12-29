@@ -12,6 +12,8 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
+- **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
+- **Tables:** column widths, header rows and columns, coloured cells and merged cells
 - **Folding:** a heading can hide everything beneath it
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time
@@ -42,7 +44,7 @@ struct Page: View {
 
 `BlockDocument` is `Codable`. `device` must always be the same on one device and different on every other, because merging depends on it.
 
-**Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name.
+**Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name. To offer **Replace**, set `onReplaceImage` and call `replaceImage`.
 
 **Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
 
@@ -74,6 +76,8 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⌥⌘T | Fold or unfold the section |
 | ⇧↩ | New line in the same block |
 | Tab, ↩ in a table | Next cell, next row. Both add a row at the end. |
+| ⇧ and an arrow, at the edge of a cell's words | Select several cells |
+| Tab, on an image with a caption | Write in the caption |
 | Esc | Select the block |
 
 ## Work on it

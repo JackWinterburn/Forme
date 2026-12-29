@@ -199,7 +199,8 @@ final class BlockEditorHost: UIView {
             UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak self] _ in self?.text.toggleFold(handled) },
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
-        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + fold + [
+        let own = (text.embedViews[handled]?.view as? EmbedOptions)?.options ?? []
+        menuButton.menu = UIMenu(children: (isText ? [kinds] : []) + fold + own + [
             UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]),
             UIMenu(options: .displayInline, children: [action(.delete, .destructive)]),
         ])

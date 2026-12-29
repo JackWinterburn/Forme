@@ -24,6 +24,8 @@ public final class BlockEditor {
         public var isLink = false
         /// The caret is in one of a table's cells.
         public var isInTable = false
+        /// What the table's menu needs to know.
+        var table: TableState?
     }
 
     public internal(set) var state = State()
@@ -32,6 +34,9 @@ public final class BlockEditor {
     @ObservationIgnored public var onChange: (() -> Void)?
     /// Someone asked to add an image. Choose one, keep its file, then call `insertImage`.
     @ObservationIgnored public var onAddImage: (() -> Void)?
+    /// Someone asked for another image in place of one. Choose it, keep its file, then call `replaceImage`. Without this it
+    /// isn't offered.
+    @ObservationIgnored public var onReplaceImage: ((UUID) -> Void)?
     /// Pictures pasted or dropped in. Keep them, then call `insertImage`.
     @ObservationIgnored public var onImageData: ((Data) -> Void)?
     /// Blocks pasted from another document brought an image along. Keep its file under the source given.
@@ -183,6 +188,16 @@ public final class BlockEditor {
     /// Puts an image after the block with the caret, or in its place if it's empty.
     public func insertImage(_ source: String, size: CGSize) {
         view.insert([.image(source, width: size.width, height: size.height)])
+    }
+
+    /// Puts another picture in an image's place, with the same caption, alignment and share of the column.
+    public func replaceImage(_ id: UUID, with source: String, size: CGSize) {
+        change(id, name: "Replace Image") { block in
+            block.source = source
+            (block.props["width"], block.props["height"]) = (.number(size.width), .number(size.height))
+            // The old one's description would be wrong.
+            block.text = RichText()
+        }
     }
 
     /// Reads Markdown in at the caret.

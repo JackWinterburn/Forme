@@ -317,9 +317,13 @@ extension BlockTextView {
         }
         alert.addAction(finish)
         alert.preferredAction = finish
+        present(alert)
+    }
+
+    func present(_ controller: UIViewController) {
         var presenter = window?.rootViewController
         while let next = presenter?.presentedViewController { presenter = next }
-        presenter?.present(alert, animated: true)
+        presenter?.present(controller, animated: true)
     }
 
     func setLink(_ link: String, on range: NSRange) {
@@ -385,7 +389,7 @@ extension BlockTextView {
 
     @objc private func tabPressed() {
         let info = info(at: selectedRange.location)
-        if slash == nil, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true {
+        if slash == nil, !info.kind.isText, embedViews[info.id].map({ format.embed($0.block.kind).isInteractive }) == true, info.kind != .image || info.props["caption"] != nil {
             DispatchQueue.main.async { [weak self] in _ = self?.focus(embed: info.id) }
             return
         }
