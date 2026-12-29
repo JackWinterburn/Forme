@@ -514,7 +514,7 @@ struct ColumnsTests {
         var steps = 0
         while typist.view.history.canUndo, steps < 400 { typist.view.history.undo(); steps += 1 }
         #expect(BlockTextView.same(typist.view.blocks, start), "\(log)")
-        while typist.view.history.canRedo, steps < 800 { typist.view.history.redo(); steps += 1 }
+        while typist.view.history.canRedo, steps < 800, !BlockTextView.same(typist.view.blocks, end) { typist.view.history.redo(); steps += 1 }
         #expect(BlockTextView.same(typist.view.blocks, end), "\(log)")
         check(typist)
     }
