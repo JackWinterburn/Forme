@@ -9,8 +9,9 @@ struct SyncedEmbed: PartsEmbed {
 
     func layout(_ block: Block, width: CGFloat, format: BlockText) -> PartsLayout {
         guard let part = block.parts.first?.id else { return PartsLayout(height: 44) }
-        let room = max(width - Self.inset.left - Self.inset.right, 1), height = format.height(of: block.contents(of: part), width: room)
-        return PartsLayout(frames: [.init(part: part, frame: CGRect(x: Self.inset.left, y: Self.inset.top, width: room, height: height))], height: max(Self.inset.top + height + Self.inset.bottom, 44))
+        let blocks = block.contents(of: part), top = Self.inset.top + Self.headroom(blocks)
+        let room = max(width - Self.inset.left - Self.inset.right, 1), height = format.height(of: blocks, width: room)
+        return PartsLayout(frames: [.init(part: part, frame: CGRect(x: Self.inset.left, y: top, width: room, height: height))], height: max(top + height + Self.inset.bottom, 44))
     }
 
     /// On paper there's nothing to change.
@@ -20,7 +21,7 @@ struct SyncedEmbed: PartsEmbed {
 }
 
 final class SyncedView: PartsView, EmbedOptions {
-    private let badge = UIButton(type: .system)
+    let badge = UIButton(type: .system)
 
     var options: [UIMenuElement] { editor?.view.syncedMenu(block.id) ?? [] }
 
@@ -127,7 +128,7 @@ extension BlockTextView {
 
     /// A new one, with the caret in it.
     func insertSynced() {
-        guard !isPart, let editor else { return }
+        guard !isPart, let editor, editor.allowsSynced else { return }
         let id = UUID(), place = Block.synced(id)
         editor.synced.add(id, place.sharedBlocks, by: editor)
         insert([place])
@@ -146,7 +147,7 @@ extension BlockTextView {
     }
 
     func canSync(_ range: NSRange) -> Bool {
-        guard !isPart else { return false }
+        guard !isPart, editor?.allowsSynced != false else { return false }
         var isPlain = true
         BlockText.eachBlock(in: textStorage.attributedSubstring(from: paragraphs(touching: range))) { info, _ in if info.kind.isContainer { isPlain = false } }
         return isPlain

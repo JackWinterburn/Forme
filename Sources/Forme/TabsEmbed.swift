@@ -5,9 +5,8 @@ import UIKit
 /// Blocks in named tabs, one tab on show at a time.
 struct TabsEmbed: PartsEmbed {
     func layout(_ block: Block, width: CGFloat, format: BlockText) -> PartsLayout {
-        let top = TabBar.height
-        guard let open = format.openTab(block) else { return PartsLayout(height: top) }
-        let height = format.height(of: block.contents(of: open), width: width)
+        guard let open = format.openTab(block) else { return PartsLayout(height: TabBar.height) }
+        let blocks = block.contents(of: open), top = TabBar.height + Self.headroom(blocks), height = format.height(of: blocks, width: width)
         return PartsLayout(frames: [.init(part: open, frame: CGRect(x: 0, y: top, width: width, height: height))], height: top + height)
     }
 

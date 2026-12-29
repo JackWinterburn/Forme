@@ -111,6 +111,13 @@ extension Block {
         block.place = nil
         return block
     }
+
+    /// As far in as its container was, or a toggle that held that would be cut in two.
+    fileprivate func unplaced(indent: Int) -> Block {
+        var block = unplaced
+        if indent > 0 { block.indent = min(block.indent + indent, Block.maxIndent) }
+        return block
+    }
 }
 
 /// Goes between the two ways of writing down blocks that hold others.
@@ -148,7 +155,7 @@ public enum BlockTree {
             guard block.kind.isContainer else { result.append(block); continue }
             let known = parts[block.id] ?? [], found = inside[block.id] ?? [:]
             guard known.count >= block.kind.fewestParts else {
-                result += known.flatMap { found[$0] ?? [] }.map(\.unplaced)
+                result += known.flatMap { found[$0] ?? [] }.map { $0.unplaced(indent: block.indent) }
                 continue
             }
             block.contents = known.flatMap { part in found[part] ?? [Block(id: filler(block, part, taken)).placed(in: block.id, part)] }
@@ -176,6 +183,12 @@ public enum BlockTree {
         guard blocks.contains(where: { $0.kind.isContainer || $0.props["in"] != nil }) else { return blocks }
         // Copied blocks come as a list, and a container has to know what's in it.
         return nest(blocks).flatMap { block in block.kind.isContainer ? loose(block) : [block.unplaced] }
+    }
+
+    /// With synced blocks made ordinary ones, for somewhere that's only copied from. Columns and tabs stay.
+    package static func unsynced(_ blocks: [Block]) -> [Block] {
+        guard blocks.contains(where: { $0.kind == .synced }) else { return blocks }
+        return distinct(nest(blocks).flatMap { $0.kind == .synced ? loose($0) : [$0] })
     }
 
     /// Worked out from where it goes, so two devices that fill the same gap fill it with the same block.
@@ -222,11 +235,12 @@ public enum BlockTree {
         func fitted(_ blocks: [Block], in container: Block) -> [Block] { container.kind == .synced ? dissolve(blocks).map { $0.crossing(container.id) } : dissolve(blocks) }
 
         /// Without the indent they had where they came from, or as much of it as makes sense.
-        func set(in most: Int) -> [Block] {
-            let step = min(most - moved[0].indent, 0)
+        func set(in most: Int, least: Int = 0) -> [Block] {
+            var step = min(most - moved[0].indent, 0)
+            step += max(least - max((moved.map(\.indent).min() ?? 0) + step, 0), 0)
             return moved.map { block in
                 var block = block
-                block.indent = max(block.indent + step, 0)
+                block.indent = min(max(block.indent + step, 0), Block.maxIndent)
                 return block
             }
         }
@@ -237,7 +251,7 @@ public enum BlockTree {
             if case .after = spot { isAfter = true }
             if let index = result.firstIndex(where: { $0.id == id }) {
                 let place = index + (isAfter ? 1 : 0)
-                result.insert(contentsOf: set(in: place > 0 ? result[place - 1].indent + 1 : 0), at: place)
+                result.insert(contentsOf: set(in: place > 0 ? result[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: result)), at: place)
             } else if let outer = result.firstIndex(where: { $0.contents.contains { $0.id == id } }),
                       let part = result[outer].contents.first(where: { $0.id == id })?.place?.part {
                 var blocks = result[outer].contents(of: part)
@@ -247,7 +261,7 @@ public enum BlockTree {
                     break
                 }
                 let place = blocks.firstIndex { $0.id == id }! + (isAfter ? 1 : 0)
-                blocks.insert(contentsOf: fitted(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0), in: result[outer]), at: place)
+                blocks.insert(contentsOf: fitted(set(in: place > 0 ? blocks[place - 1].indent + 1 : 0, least: leastIndent(at: place, in: blocks)), in: result[outer]), at: place)
                 result[outer].setContents(blocks, of: part)
             } else { return tree }
         case .leftOf(let id), .rightOf(let id):
@@ -261,6 +275,7 @@ public enum BlockTree {
             }
             var columns = Block.columns(2), sides = [target, dissolve(set(in: 0))]
             if case .leftOf = spot { sides.reverse() }
+            columns.indent = leastIndent(at: index, in: result)
             for (part, blocks) in zip(columns.parts, sides) { columns.setContents(blocks, of: part.id) }
             result.replaceSubrange(index..<end, with: [columns])
         case .part(let id, let place):
@@ -288,6 +303,17 @@ public enum BlockTree {
             for index in block.contents.indices where !seen.insert(block.contents[index].id).inserted { block.contents[index].id = UUID() }
             return block
         }
+    }
+
+    /// How far in blocks have to be to go in at a place without cutting a toggle in two.
+    static func leastIndent(at place: Int, in blocks: [Block]) -> Int {
+        guard blocks.indices.contains(place) else { return 0 }
+        var indent = blocks[place].indent
+        for block in blocks[..<place].reversed() where block.indent < indent {
+            if block.kind == .toggle { return min(block.indent + 1, Block.maxIndent) }
+            indent = block.indent
+        }
+        return 0
     }
 
     /// Takes blocks away, wherever they are. As with `move`, a column they leave empty goes too.
@@ -333,16 +359,17 @@ public enum BlockTree {
 
     /// What's in a container, as ordinary blocks. Tabs leave their names above it.
     private static func loose(_ block: Block) -> [Block] {
-        if block.kind == .synced { return out(of: block, kept(block.contents)) }
-        guard block.kind == .tabs else { return kept(block.contents) }
-        let kept = Set(kept(block.contents).map(\.id))
-        return block.writtenOut.filter { !$0.isBlank || kept.contains($0.id) }
+        let kept = kept(block.contents, indent: block.indent)
+        if block.kind == .synced { return kept.map { $0.crossing(block.id) } }
+        guard block.kind == .tabs else { return kept }
+        let ids = Set(kept.map(\.id))
+        return block.writtenOut.filter { !$0.isBlank || ids.contains($0.id) }.map { $0.unplaced(indent: block.indent) }
     }
 
     /// Without the empty blocks that only kept a part from being empty.
-    private static func kept(_ contents: [Block]) -> [Block] {
+    private static func kept(_ contents: [Block], indent: Int) -> [Block] {
         let parts = Dictionary(grouping: contents) { $0.place?.part }
-        return contents.filter { !$0.isBlank || (parts[$0.place?.part]?.count ?? 0) > 1 }.map(\.unplaced)
+        return contents.filter { !$0.isBlank || (parts[$0.place?.part]?.count ?? 0) > 1 }.map { $0.unplaced(indent: indent) }
     }
 }
 

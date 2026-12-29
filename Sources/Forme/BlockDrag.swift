@@ -54,7 +54,7 @@ extension BlockEditorHost {
 
     private func finish(_ drag: BlockDrag) {
         switch drag.drop {
-        case .line(let target, let place) where target === drag.text: target.move(drag.range, to: place)
+        case .line(let target, let place) where target === drag.text: target.drop(drag.range, at: place)
         case .line(let target, let place):
             let spot: BlockTree.Spot = place > 0 ? .after(target.info(at: place - 1).id) : .before(target.info(at: 0).id)
             text.rearrange("Move") { $0 = BlockTree.move(Set(drag.ids), to: spot, in: $0) }

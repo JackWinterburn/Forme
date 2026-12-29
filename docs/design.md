@@ -44,6 +44,24 @@ Merging gives the same answer whichever way round the copies are, so devices agr
 
 An app from before there were settings leaves them out when it saves.
 
+## Icon and cover
+
+Both are settings: `icon` is an emoji, and `cover` is either `{"colors": ["blue", "green"]}` or `{"source": …, "position": 0.5}`, where the position is how far down the picture the band is. A picture's file is the app's to keep, like an image's. **A clean-up of unused files must count `settings.cover?.source`** as well as `Block.sources`.
+
+`PageHeader` is a view in the text view, above the words, which `textContainerInset` makes room for. So it scrolls with them and costs nothing while it does: the picture is decoded once, off the main thread and no larger than needed. Changing either setting leaves the words alone (`differsBelowHeader`), and if the page is scrolled, what's being read stays where it is. `PrintedHeader` draws the same for PDFs, where the first page has less room for words.
+
+The buttons to add them show only in an empty document or with the pointer above the words, in a gap that's there anyway, so nothing moves when they come and go.
+
+## Template buttons
+
+A button's label is its block's `text`. What it adds is in its `props["blocks"]`, whole blocks without versions, and it's merged as one: a template is changed rarely and all at once, and blocks of its own in the document would have to be hidden everywhere else. Pressing it adds `renewed` copies, with new ids and the same files, exactly as **Duplicate** does. A template button in a template is only copied, so nothing can run away.
+
+`Block.sources` gives a block's files with those of its template. Use it, and not `source`, for anything about files. `Block.files` has a video's picture as well, which a block can do without, so a clean-up must count that too. `Block.texts` has a template's words, so search finds them, but they aren't in the word count.
+
+Columns and tabs can be in a template. A synced block there becomes ordinary blocks, because nothing would keep its copy up to date.
+
+`TemplateDraft` is a button being changed, with a `BlockEditor` of its own. Nothing changes in the document until it's saved, as one step. The app's own blocks are only pictures there, because what they keep outside the document is there for one editor.
+
 ## Colours
 
 `BlockColor` is a name, with a shade for light and one for dark (`BlockColor.Shades`, which `BlockTheme` turns into colours). On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
@@ -164,14 +182,46 @@ The same blocks in several places, in one document or in many. They have a small
 - **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
 - **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
 
+## Bookmarks and files
+
+- **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
+- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file that goes with a block.
+- **Addresses** only open if they're `http` or `https`, whatever a pasted block says.
+- **Playing.** No player is made until someone presses play. One plays at a time, and it stops when its view leaves the window, which is also what happens when its block is deleted.
+- **The clipboard** has to be in memory, so files over 10 MB go on it as a place to copy from.
+
+`BlockEmbed.address` makes the whole of an embed a link in a PDF. An embed's view that is `EmbedOptions` adds its own items to the menu beside the block.
+
 ## Folding
 
 Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.
 
 Only folding hides things. If an edit puts blocks that were in sight under a folded heading, the heading unfolds. Moving a folded heading takes its section along, and moves past whole sections.
 
+A toggle folds in the same way. It's a block of words whose contents are the blocks after it that are indented further. `BlockSections` goes through the blocks and says which headings and toggles each comes under. What's in a toggle stays in it: a heading in one ends where the toggle does, and doesn't end the section that the toggle is in.
+
+So that a toggle isn't cut in two, blocks put in or dropped among its contents are indented to match. An open one with nothing in it has an attribute, `.hollow`, which keeps room beneath it for a hint. Like the list numbers, it's worked out and not saved.
+
+## Code
+
+The language is the block's `language` prop. Without one it's plain text, and is stored as it was before there were languages. A name this version doesn't know is kept.
+
+The colours aren't in the text. `CodeLanguage.tokens` says which parts are what, and `BlockFragment` uses that only when it draws a line. Thousands of coloured words in one paragraph take TextKit over a second to lay out, and this takes no longer than plain text. `CodePainter` remembers the last reading of each block.
+
+The space above for the buttons is only on screen (`BlockTheme.hasControls`), so a PDF is laid out as if they weren't there.
+
+## Menus at the caret
+
+`PickMenu` is a list that narrows as you type. The slash menu, dates and emoji are each a small subclass that says what matches. While one has nothing to offer it's out of sight and leaves Return, Tab, Esc and the arrows alone, so an ordinary `@` or `:` isn't in the way.
+
+## Dates
+
+A date is ordinary words with a `TextStyle`, `.date(_)`, that holds the day: `date:2027-01-05`, with a time if it has one, and no time zone. An older version keeps a style it doesn't know and shows the words. A link would have been opened by it as an address.
+
+Changing the words by hand makes them ordinary words again, as they may no longer say what the style does. HTML has `<time datetime>`, and Markdown only the words.
+
 ## Limits
 
 - A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
-- Code isn't coloured.
+- `@` and `:` don't offer dates and emoji in a table's cells.

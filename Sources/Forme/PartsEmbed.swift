@@ -31,6 +31,9 @@ extension PartsEmbed {
     var isInteractive: Bool { true }
     func printed(_ block: Block) -> [Block]? { nil }
 
+    /// Room above a part with something close over it. The panel of code or a callout that comes first reaches above its words.
+    static func headroom(_ blocks: [Block]) -> CGFloat { [.code, .callout].contains(blocks.first?.kind) ? BlockTheme.boxPadding : 0 }
+
     func makeView(_ block: Block, editor: BlockEditor) -> UIView { PartsView(block, editor, self) }
     func update(_ view: UIView, _ block: Block, editor: BlockEditor) { (view as? PartsView)?.show(block) }
     func focus(_ view: UIView) -> Bool { (view as? PartsView)?.focus(atEnd: false) ?? false }
@@ -50,15 +53,24 @@ extension BlockText {
     /// How tall one part's blocks are, set in a certain width.
     func height(of blocks: [Block], width: CGFloat) -> CGFloat { PartHeights.height(of: blocks, width: width, self) }
 
-    /// The blocks under folded headings.
+    /// The blocks under folded headings and in folded toggles.
     func hidden(in blocks: [Block]) -> Set<UUID> {
-        var result: Set<UUID> = [], over: Int?
-        for block in blocks {
-            let own = block.kind.headingLevel
-            if let own, let level = over, own <= level { over = nil }
-            if over != nil { result.insert(block.id) } else if let own, isFolded(block.id) { over = own }
+        var result: Set<UUID> = [], sections = BlockSections()
+        for info in blocks.map(BlockInfo.init) {
+            sections.arrive(at: info)
+            if sections.open.contains(where: { isFolded($0.id) }) { result.insert(info.id) }
+            sections.enter(info)
         }
         return result
+    }
+
+    /// The open toggles with nothing in them, which have a hint beneath. Not on paper.
+    func hollow(in blocks: [Block]) -> Set<UUID> {
+        guard theme.hasControls else { return [] }
+        return Set(blocks.indices.filter { index in
+            let block = blocks[index], next = index + 1 < blocks.count ? blocks[index + 1].indent : 0
+            return block.kind == .toggle && block.indent < Block.maxIndent && next <= block.indent && !isFolded(block.id)
+        }.map { blocks[$0].id })
     }
 }
 
@@ -107,7 +119,10 @@ enum PartHeights {
                 known[keys[index]] = size
             }
         }
-        return (sizes.dropLast().reduce(0) { $0 + ($1?.step ?? 0) } + (sizes.last.flatMap { $0 }?.bottom ?? 0)).rounded(.up)
+        // The room above the first block isn't in its size, and the hints aren't in any.
+        let header = shown.first?.kind == .code ? format.theme.codeHeader : 0, hollow = format.hollow(in: blocks)
+        let hints = CGFloat(shown.count { hollow.contains($0.id) }) * format.theme.hollowRoom
+        return (header + hints + sizes.dropLast().reduce(0) { $0 + ($1?.step ?? 0) } + (sizes.last.flatMap { $0 }?.bottom ?? 0)).rounded(.up)
     }
 
     /// With an empty line above and below, because the first and last blocks of a text are laid out a little differently.
@@ -137,12 +152,14 @@ enum PartHeights {
 final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
     private let theme: BlockTheme
     private let flattensSymbols: Bool
+    private let painter = CodePainter()
 
     init(theme: BlockTheme, flattensSymbols: Bool = false) { (self.theme, self.flattensSymbols) = (theme, flattensSymbols) }
 
     func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
         let fragment = BlockFragment(textElement: element, range: element.elementRange)
         fragment.theme = theme
+        fragment.painter = painter
         fragment.flattensSymbols = flattensSymbols
         return fragment
     }

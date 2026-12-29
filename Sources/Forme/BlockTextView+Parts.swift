@@ -7,7 +7,10 @@ extension BlockTextView {
     // MARK: Contents
 
     /// Containers don't go inside one another, so what they hold is laid out one block after the other instead.
-    func fitting(_ blocks: [Block]) -> [Block] { isPart ? BlockTree.dissolve(blocks) : BlockTree.nest(blocks) }
+    func fitting(_ blocks: [Block]) -> [Block] {
+        if isPart { return BlockTree.dissolve(blocks) }
+        return BlockTree.nest(editor?.allowsSynced == false ? BlockTree.unsynced(blocks) : blocks)
+    }
 
     static func same(_ a: [Block], _ b: [Block]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) } }
 
@@ -138,10 +141,11 @@ extension BlockTextView {
 
     /// Makes columns of a block and the one above it.
     func putBeside(_ range: NSRange) {
-        guard !isPart, range.location > 0 else { return }
+        guard canPutBeside(range) else { return }
         var above = paragraph(at: range.location - 1)
         // Something indented belongs with what it's beneath.
-        while above.location > 0, info(at: above.location).indent > 0, info(at: above.location).kind.isText { above = paragraph(at: above.location - 1) }
+        let least = leastBeside(range)
+        while above.location > 0, info(at: above.location).indent > least, info(at: above.location).kind.isText { above = paragraph(at: above.location - 1) }
         let info = info(at: above.location), moved = ids(in: range)
         if info.kind.isContainer {
             guard info.kind == .columns, let columns = block(info.id), columns.parts.count < Block.mostColumns else { return }
@@ -151,9 +155,16 @@ extension BlockTextView {
         }
     }
 
+    /// How far in the toggle's contents are that a block is among. The first of them has nothing above it but the toggle.
+    private func leastBeside(_ range: NSRange) -> Int {
+        let own = info(at: range.location).id
+        return sections(over: own).last { $0.level == nil && $0.id != own }.map { $0.indent + 1 } ?? 0
+    }
+
     func canPutBeside(_ range: NSRange) -> Bool {
         guard !isPart, range.location > 0 else { return false }
         let above = info(at: range.location - 1)
+        guard above.indent >= leastBeside(range) else { return false }
         return !above.kind.isContainer || (above.kind == .columns && (block(above.id)?.parts.count ?? 0) < Block.mostColumns)
     }
 
@@ -230,7 +241,7 @@ extension BlockTextView {
 
     /// Arrow keys that lead into a container or out of one. Only at the edges, so they're the system's everywhere else.
     var edgeKeys: [(input: String, direction: PartsView.Direction)] {
-        guard slash == nil, markedTextRange == nil, selectedRange.length == 0, let start = selectedTextRange?.start else { return [] }
+        guard !isPicking, markedTextRange == nil, selectedRange.length == 0, let start = selectedTextRange?.start else { return [] }
         let location = selectedRange.location, paragraph = paragraph(at: location), last = max(string.length - 1, 0), isEmbed = !info(at: location).kind.isText
         var result: [(String, PartsView.Direction)] = []
         func isContainer(_ location: Int) -> Bool { location >= 0 && location < string.length && info(at: location).kind.isContainer }

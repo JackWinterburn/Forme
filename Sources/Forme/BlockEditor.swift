@@ -56,10 +56,20 @@ public final class BlockEditor {
     @ObservationIgnored public var linkSchemes: Set<String> = ["http", "https", "mailto", "tel"]
     /// Your app's own entries in the slash menu.
     @ObservationIgnored public var inserts: [BlockInsert] = []
+    /// Whether an empty document, or a pointer above the words, brings up buttons to add an icon and a cover. They can be
+    /// changed and removed either way.
+    @ObservationIgnored public var offersHeader = false { didSet { if offersHeader != oldValue { view.setNeedsLayout() } } }
+    /// Your app's ways to choose a picture for the cover. Keep its file as you would an image's, then set `cover`.
+    @ObservationIgnored public var coverSources: [BlockInsert] = []
+    /// Someone wants to change a template button. Show a `TemplateEditor`, or leave this out to have it shown for you.
+    @ObservationIgnored public var onEditTemplate: ((TemplateDraft) -> Void)?
     /// Your app's own entries in the menu beside a block.
     @ObservationIgnored public var blockActions: [BlockAction] = []
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
+
+    /// What bookmarks and attached files need from your app.
+    @ObservationIgnored public let media = BlockMedia()
 
     /// While an embed's view has a menu open. The system would give the text the focus then, as if someone had gone back to writing.
     @ObservationIgnored public var keepsFocusAway = false
@@ -73,6 +83,8 @@ public final class BlockEditor {
     public private(set) var settings: DocumentSettings
     /// The synced blocks it shows. Give several editors the same, and they're the same in all of them.
     public let synced: SyncedBlocks
+    /// Off while a template button is changed, whose blocks are only there to be copied.
+    @ObservationIgnored var allowsSynced = true
     /// Your app's entries in a synced block's menu, such as the other documents it's in.
     @ObservationIgnored public var syncedActions: (UUID) -> [UIAction] = { _ in [] }
     @ObservationIgnored private let device: String
@@ -107,6 +119,7 @@ public final class BlockEditor {
             return self?.openTabs[block.id].flatMap { parts.contains($0) ? $0 : nil } ?? parts.first
         }
         view = BlockTextView(self)
+        media.attach(self)
         view.load(document.blocks)
         synced.watch(self) { [weak self] id in
             guard let self, let blocks = synced.document(id)?.blocks else { return }
@@ -133,10 +146,7 @@ public final class BlockEditor {
         synced.settle(&merged, by: self)
         guard merged != mine else { return }
         saved = merged
-        if settings != merged.settings {
-            settings = merged.settings
-            restyle()
-        }
+        if settings != merged.settings { settingsChanged() }
         let shown = BlockTree.nest(merged.blocks)
         if !BlockTextView.same(shown.isEmpty ? [Block()] : shown, view.blocks) {
             // The words with the caret may be in another text now.
@@ -158,9 +168,15 @@ public final class BlockEditor {
 
     private func put(_ key: String, _ value: JSONValue?) {
         guard saved.set(key, to: value, by: device) else { return }
-        settings = saved.settings
-        restyle()
+        settingsChanged()
         onChange?()
+    }
+
+    private func settingsChanged() {
+        let before = settings
+        settings = saved.settings
+        if settings.differsBelowHeader(from: before) { restyle() }
+        view.headerChanged()
     }
 
     private func restyle() {
@@ -198,14 +214,18 @@ public final class BlockEditor {
     /// Puts a link on the clipboard. Pasted into a document it's the title, leading to the address.
     public func copyLink(_ address: String, title: String) { BlockTextView.copy(link: address, title: title) }
 
-    /// How many blocks have this source, such as the original of an image and its copies.
+    /// How many blocks have this source, such as the original of an image and its copies. Those a template button would add count
+    /// too.
     public func count(ofSource source: String) -> Int {
         var count = 0, seen: Set<[UUID]> = []
         BlockText.eachBlock(in: view.textStorage) { info, _ in
-            if info.props["source"]?.string == source { count += 1 }
-            let place = info.block(RichText()), synced = place.syncedID
-            // A synced block is the same one wherever it's shown.
-            for block in place.contents where block.source == source { if synced.map({ seen.insert([$0, block.id.crossing(place.id)]).inserted }) ?? true { count += 1 } }
+            let block = info.block(RichText()), synced = block.syncedID
+            count += block.sources.count { $0 == source }
+            for inner in block.contents where inner.sources.contains(source) {
+                // A synced block is the same one wherever it's shown.
+                if let synced, !seen.insert([synced, inner.id.crossing(block.id)]).inserted { continue }
+                count += inner.sources.count { $0 == source }
+            }
         }
         return count
     }
@@ -244,7 +264,14 @@ public final class BlockEditor {
     /// `DocumentSettings.floatingContents`.
     @ObservationIgnored public var floatsContents = true { didSet { if floatsContents != oldValue { view.setNeedsLayout() } } }
 
-    /// The headings whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
+    /// Everything that can be folded: the headings, and the toggles.
+    public var foldable: Set<UUID> {
+        var result: Set<UUID> = []
+        view.eachBlock { if $0.kind.hasSection { result.insert($0.id) } }
+        return result
+    }
+
+    /// The headings and toggles whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
     /// or undone. Keep it yourself if it should be there next time.
     public var folded: Set<UUID> {
         get { view.folded }
