@@ -22,8 +22,8 @@ public struct WordCount: Hashable, Sendable {
         self.words = words
     }
 
-    /// Everything written in some blocks, tables and descriptions of images included.
-    public init(_ blocks: [Block]) { self.init(blocks.flatMap(\.written).map(\.plain)) }
+    /// Everything written in some blocks, tables and descriptions of images included. Formulas aren't words.
+    public init(_ blocks: [Block]) { self.init(blocks.flatMap(\.written).map { $0.runs.filter { $0.equations == nil }.map(\.text).joined() }) }
 
     /// Roughly how long it takes to read, at an ordinary pace.
     public var minutes: Int { words == 0 ? 0 : max(Int((Double(words) / 230).rounded()), 1) }

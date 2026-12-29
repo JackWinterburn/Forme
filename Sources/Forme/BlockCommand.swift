@@ -20,6 +20,8 @@ public enum BlockCommand: Hashable, Sendable {
     case duplicate, delete
     case toggleDone
     case link
+    /// Makes a formula of the words selected, or changes the one at the caret, or adds one.
+    case inlineEquation
     case addImage
     case selectBlock
     case addBlock
@@ -42,7 +44,7 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .toggle, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .turnInto(.template), .date, .emoji] + (2...4).map(columns)
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents), .turnInto(.equation), .inlineEquation, .turnInto(.template), .date, .emoji] + (2...4).map(columns)
 
     /// Containers don't go in one another, so these aren't offered there.
     var makesContainer: Bool { if case .columns = self { true } else { false } }
@@ -75,6 +77,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): "Divider"
         case .turnInto(.table): "Table"
         case .turnInto(.contents): "Table of contents"
+        case .turnInto(.equation): "Equation"
         case .turnInto(.template): "Template button"
         case .turnInto(let kind): kind.rawValue.capitalized
         case .indent: "Indent"
@@ -85,6 +88,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .delete: "Delete"
         case .toggleDone: "Mark as done"
         case .link: "Link"
+        case .inlineEquation: "Inline equation"
         case .addImage: "Image"
         case .selectBlock: "Select block"
         case .addBlock: "Add a block"
@@ -141,6 +145,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): "minus"
         case .turnInto(.table): "tablecells"
         case .turnInto(.contents): "list.bullet.indent"
+        case .turnInto(.equation): "function"
         case .turnInto(.template): "plus.rectangle.on.rectangle"
         case .turnInto: "square.dashed"
         case .indent: "increase.indent"
@@ -151,6 +156,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .delete: "trash"
         case .toggleDone: "checkmark.square"
         case .link: "link"
+        case .inlineEquation: "x.squareroot"
         case .addImage: "photo"
         case .selectBlock: "selection.pin.in.out"
         case .addBlock: "plus"
@@ -186,6 +192,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
         case .turnInto(.table): ["grid", "columns", "rows"]
         case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
+        case .turnInto(.equation), .inlineEquation: ["maths", "math", "latex", "tex", "formula", "katex"]
         case .turnInto(.template): ["button", "repeat", "copy"]
         case .addImage: ["photo", "picture"]
         case .columns: ["columns", "side by side", "layout"]
@@ -208,6 +215,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.quote): ">"
         case .turnInto(.code): "```"
         case .turnInto(.divider): "---"
+        case .turnInto(.equation): "$$"
         case .date: "@"
         case .emoji: ":"
         case .insert(let insert): insert.typed
@@ -220,7 +228,7 @@ public enum BlockCommand: Hashable, Sendable {
     static let shortcuts: [(command: BlockCommand, input: String, modifiers: UIKeyModifierFlags)] = [
         (.style(.bold), "b", .command), (.style(.italic), "i", .command), (.style(.underline), "u", .command),
         (.style(.strikethrough), "x", [.command, .shift]), (.style(.highlight), "h", [.command, .shift]), (.style(.code), "e", .command),
-        (.link, "k", .command), (.lastColor, "c", [.command, .shift]),
+        (.link, "k", .command), (.inlineEquation, "e", [.command, .alternate]), (.lastColor, "c", [.command, .shift]),
         (.turnInto(.paragraph), "0", [.command, .alternate]), (.turnInto(.heading1), "1", [.command, .alternate]),
         (.turnInto(.heading2), "2", [.command, .alternate]), (.turnInto(.heading3), "3", [.command, .alternate]),
         (.turnInto(.todo), "4", [.command, .alternate]), (.turnInto(.bullet), "5", [.command, .alternate]),
@@ -294,7 +302,7 @@ public enum BlockMenu {
     static func make() -> UIMenu {
         func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap(\.menuCommand)) }
         return UIMenu(title: "Format", identifier: .format, children: [
-            group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .lastColor, .link]),
+            group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .lastColor, .link, .inlineEquation]),
             group(BlockCommand.kinds.map { .turnInto($0) }),
             group([.toggleDone, .indent, .outdent, .moveUp, .moveDown, .duplicate, .fold]),
         ])

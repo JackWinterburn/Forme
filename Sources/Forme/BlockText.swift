@@ -73,6 +73,7 @@ struct BlockText {
         .table: TableEmbed(),
         .columns: ColumnsEmbed(),
         .contents: ContentsEmbed(),
+        .equation: EquationEmbed(),
         .bookmark: BookmarkEmbed(),
         .file: FileEmbed(),
         .template: TemplateEmbed(),

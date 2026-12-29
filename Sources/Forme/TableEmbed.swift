@@ -411,7 +411,10 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
         guard index >= 0 else { return ([], nil) }
         let attributes = textStorage.attributes(at: min(index, textStorage.length - 1), effectiveRange: nil), link = attributes[.target] as? String
         let goesOn = selectedRange.location < textStorage.length && textStorage.attribute(.target, at: selectedRange.location, effectiveRange: nil) as? String == link
-        return (attributes[.styles] as? Set<TextStyle> ?? [], goesOn ? link : nil)
+        var styles = attributes[.styles] as? Set<TextStyle> ?? []
+        // A formula ends where its source does.
+        if selectedRange.location == textStorage.length || (textStorage.attribute(.styles, at: selectedRange.location, effectiveRange: nil) as? Set<TextStyle>)?.contains(.equation) != true { styles.remove(.equation) }
+        return (styles, goesOn ? link : nil)
     }
 
     private func updateTyping() {
@@ -534,7 +537,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
                 self?.replace(range, with: words.isEmpty ? RichText([.init(link, link: link)]) : words.changing(0..<words.length) { $0.link = link }, name: "Link")
             }
         // These mean nothing here, and the block itself shouldn't move about instead.
-        case .indent, .outdent, .toggleDone: break
+        case .indent, .outdent, .toggleDone, .inlineEquation: break
         default: return false
         }
         return true

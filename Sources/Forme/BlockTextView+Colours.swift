@@ -55,7 +55,7 @@ extension BlockTextView {
     func color(blocks range: NSRange, _ choice: ColorChoice) {
         ColorChoice.lastUsed = choice
         edit(range, name: "Colour") { blocks in
-            func takes(_ block: Block) -> Bool { choice.isBackground || block.kind.isText }
+            func takes(_ block: Block) -> Bool { choice.isBackground || block.kind.takesColor }
             let isOn = blocks.filter(takes).allSatisfy { $0.has(choice) }
             for index in blocks.indices where takes(blocks[index]) { blocks[index].put(isOn ? choice.cleared : choice) }
             return nil
@@ -71,7 +71,7 @@ extension BlockTextView {
             let isOn = (choice.isBackground ? state.blockBackground : state.blockColor) == choice.color
             return UIAction(title: choice.title, image: choice.image, state: isOn ? .on : .off) { [weak self] _ in self?.run(.blockColor(choice)) }
         }
-        let hasWords = state.kind?.isText != false
+        let hasWords = state.kind?.takesColor != false
         var groups = [UIMenu(title: "Background", options: .displayInline, children: ColorChoice.all(background: true).map(action))]
         if hasWords { groups.insert(UIMenu(title: "Text", options: .displayInline, children: ColorChoice.all(background: false).map(action)), at: 0) }
         if let last = ColorChoice.lastUsed, hasWords || last.isBackground { groups.insert(UIMenu(title: "Last used", options: .displayInline, children: [action(last)]), at: 0) }

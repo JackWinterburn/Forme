@@ -129,6 +129,7 @@ enum PartHeights {
         container.lineFragmentPadding = 0
         manager.textContainer = container
         manager.delegate = supplier
+        storage.delegate = supplier
         storage.addTextLayoutManager(manager)
         storage.textStorage?.setAttributedString(format.attributed((isFirst ? [] : [Block()]) + blocks + [Block()]))
         manager.ensureLayout(for: manager.documentRange)
@@ -146,7 +147,7 @@ enum PartHeights {
 }
 
 /// Makes the fragments that draw blocks, for text that has no view.
-final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
+@MainActor final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate, NSTextContentStorageDelegate {
     private let theme: BlockTheme
     private let flattensSymbols: Bool
     private let painter = CodePainter()
@@ -160,5 +161,7 @@ final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
         fragment.flattensSymbols = flattensSymbols
         return fragment
     }
+
+    func textContentStorage(_ storage: NSTextContentStorage, textParagraphWith range: NSRange) -> NSTextParagraph? { storage.textStorage.flatMap { InlineEquations.paragraph($0, range) } }
 }
 #endif
