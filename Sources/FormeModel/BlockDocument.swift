@@ -172,6 +172,8 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         kept.version = version
         // Two views of the same file, one perhaps taller than the other. What's in the file is the app's to merge.
         if !kept.kind.isText, kept.kind == other.kind, let source = kept.source, source == other.source, aText == bText { return [kept] }
+        // Nobody wrote what's on a bookmark, so looking the page up on both isn't worth two of them.
+        if let bookmark = kept.bookmark, bookmark.address == other.bookmark?.address { return [kept] }
         // Only losing words is worth showing twice. A box ticked on one device and not the other isn't.
         guard !kept.text.plain.contains(other.text.plain) || (!kept.kind.isText && kept.props != other.props) else { return [kept] }
         other.id = copyID(of: other)

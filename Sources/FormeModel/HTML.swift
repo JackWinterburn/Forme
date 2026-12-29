@@ -7,7 +7,8 @@ import Foundation
 public enum HTML {
     // MARK: Writing
 
-    public static func write(_ blocks: [Block]) -> String {
+    /// `file` gives the address to write for an attached file, or nothing if there's none to give.
+    public static func write(_ blocks: [Block], file: (String) -> String = { _ in "" }) -> String {
         let (blocks, anchors) = blocks.writingOutContents()
         var result = ""
         var open: [String] = []
@@ -38,6 +39,8 @@ public enum HTML {
             case .code: result += "<pre\(style)><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
             case .image: break
+            case .bookmark: result += "<p\(style)>\(inline(block.link(to: block.bookmark?.url?.absoluteString ?? "")))</p>"
+            case .file: result += "<p\(style)>\(inline(block.link(to: file(block.source ?? ""))))</p>"
             case .table:
                 let table = BlockTable(block)
                 result += "<table>" + table.rows.enumerated().map { index, row in
@@ -318,14 +321,14 @@ public enum HTML {
 
     // MARK: Pieces
 
-    private struct Tag {
+    struct Tag {
         var name: String
         var closes: Bool
         var closesItself: Bool
         var attributes: [String: String]
     }
 
-    private static func tag(_ text: Substring) -> (Tag, Substring)? {
+    static func tag(_ text: Substring) -> (Tag, Substring)? {
         var rest = text.dropFirst()
         let closes = rest.first == "/"
         if closes { rest = rest.dropFirst() }
@@ -378,7 +381,7 @@ public enum HTML {
         "ccedil": "ç", "uuml": "ü", "ouml": "ö", "auml": "ä", "ntilde": "ñ", "larr": "←", "rarr": "→", "zwnj": "\u{200C}", "shy": "\u{AD}",
     ]
 
-    private static func unescaped(_ text: String) -> String {
+    static func unescaped(_ text: String) -> String {
         guard text.contains("&") else { return text }
         var result = ""
         var rest = Substring(text)

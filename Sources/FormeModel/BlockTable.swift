@@ -61,8 +61,11 @@ extension Block {
         set { if let newValue { props.merge(newValue.props) { $1 }; if !newValue.hasHeader { props["header"] = nil } } }
     }
 
-    /// Everything written in the block, wherever it's kept.
-    public var texts: [RichText] { [text] + (table?.rows.flatMap(\.self) ?? []) }
+    /// Everything there is to read in the block, wherever it's kept.
+    public var texts: [RichText] { written + named }
+
+    /// Only what somebody wrote.
+    var written: [RichText] { [text] + (table?.rows.flatMap(\.self) ?? []) }
 }
 
 extension RichText {
