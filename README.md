@@ -12,6 +12,7 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
+- **Columns:** drag a block to the side of another, or choose "2 columns" from the `/` menu. Drag the gap to change the widths. On a narrow screen they go one under another.
 - **Folding:** a heading can hide everything beneath it
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time

@@ -227,7 +227,10 @@ final class TableBlockView: UIView {
     }
 
     /// Back to the words above or below.
-    func leave(up: Bool) { editor?.view.leave(block.id, up: up) }
+    func leave(up: Bool) { text?.leave(block.id, up: up) }
+
+    /// The text it's in, which may be a column's.
+    var text: BlockTextView? { superview as? BlockTextView ?? editor?.view }
 
     // MARK: Changing
 
@@ -245,7 +248,7 @@ final class TableBlockView: UIView {
         editor?.change(block.id, name: name) { $0.table = table }
         // Shown now, not at the next layout, so a new cell is there to put the caret in.
         if let block = editor?.block(block.id) { show(block) }
-        editor?.view.layoutIfNeeded()
+        text?.layoutIfNeeded()
         layoutIfNeeded()
     }
 
@@ -254,7 +257,7 @@ final class TableBlockView: UIView {
         let isLast = command == .deleteRow ? table.rows.count == 1 : command == .deleteColumn ? table.columnCount == 1 : false
         if isLast {
             leave(up: false)
-            editor?.view.delete(block.id)
+            text?.delete(block.id)
             return
         }
         change(command.title) { table in
@@ -302,8 +305,8 @@ final class TableCell: UITextView, UITextViewDelegate, BlockField {
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
-    override var undoManager: UndoManager? { table?.editor?.view.history }
-    private var view: BlockTextView? { table?.editor?.view }
+    override var undoManager: UndoManager? { table?.editor?.undoManager }
+    private var view: BlockTextView? { table?.text }
     private var theme: BlockTheme { table?.theme ?? BlockTheme() }
     private var isHeader: Bool { row == 0 && table?.table.hasHeader == true }
 
@@ -381,6 +384,7 @@ final class TableCell: UITextView, UITextViewDelegate, BlockField {
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
         view?.field = self
+        view?.takeFocus()
         if let id = table?.block.id { view?.select(.init(id, 1)) }
         view?.refresh()
         return true
@@ -395,7 +399,7 @@ final class TableCell: UITextView, UITextViewDelegate, BlockField {
 
     func keepInSight() {
         superview.flatMap { $0 as? UIScrollView }?.scrollRectToVisible(frame, animated: false)
-        guard let view, let start = selectedTextRange?.end else { return }
+        guard let view = view?.root, let start = selectedTextRange?.end else { return }
         let caret = caretRect(for: start)
         if caret.minY.isFinite { view.scrollRectToVisible(convert(caret.insetBy(dx: 0, dy: -12), to: view), animated: false) }
     }

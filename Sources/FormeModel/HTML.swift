@@ -10,7 +10,7 @@ public enum HTML {
     public static func write(_ blocks: [Block]) -> String {
         var result = ""
         var open: [String] = []
-        for block in blocks {
+        for block in BlockTree.nest(blocks) {
             if block.kind.isList {
                 let tag = block.kind == .numbered ? "ol" : "ul"
                 while open.count > block.indent + 1 { result += "</\(open.removeLast())>" }
@@ -34,6 +34,11 @@ public enum HTML {
             case .code: result += "<pre><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
             case .image: break
+            case .columns:
+                result += "<div style=\"display:flex;gap:24px\">" + zip(block.parts, block.columnWidths).map { part, width in
+                    "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id)))</div>"
+                }.joined() + "</div>"
+            case _ where block.kind.isContainer: result += block.parts.map { write(block.contents(of: $0.id)) }.joined()
             case .table:
                 let table = BlockTable(block)
                 result += "<table>" + table.rows.enumerated().map { index, row in

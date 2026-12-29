@@ -9,7 +9,15 @@ public enum Markdown {
         var result = ""
         var previous: Block?
         var numbers: [Int: Int] = [:]
-        for block in blocks {
+        for block in BlockTree.nest(blocks) {
+            if block.kind.isContainer {
+                // One part after another, each with lists of its own.
+                let parts = block.parts.map { write(block.contents(of: $0.id), image: image) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                guard !parts.isEmpty else { continue }
+                result += (previous == nil ? "" : "\n\n") + parts
+                (previous, numbers) = (Block(), [:])
+                continue
+            }
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
             if let previous { result += previous.kind.isList && block.kind.isList ? "\n" : "\n\n" }
             let pad = block.kind.isList ? String(repeating: "    ", count: block.indent) : ""

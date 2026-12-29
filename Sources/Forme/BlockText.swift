@@ -21,6 +21,8 @@ struct BlockInfo: Hashable {
     var props: [String: JSONValue]
     /// An embed's words, such as an image's description. They aren't part of the text.
     var caption: RichText?
+    /// The blocks in a container.
+    var contents: [Block] = []
 
     init(_ block: Block) {
         id = block.id
@@ -28,9 +30,14 @@ struct BlockInfo: Hashable {
         indent = block.indent
         props = block.props
         caption = block.kind.isText ? nil : block.text
+        contents = block.contents.map { block in
+            var block = block
+            block.version = Version()
+            return block
+        }
     }
 
-    func block(_ text: RichText) -> Block { Block(id: id, kind, caption ?? text, indent: indent, props: props) }
+    func block(_ text: RichText) -> Block { Block(id: id, kind, caption ?? text, indent: indent, props: props, contents: contents) }
 }
 
 /// Turns blocks into one text and back.
@@ -45,12 +52,16 @@ struct BlockText {
 
     var theme: BlockTheme
     var embeds: [BlockKind: BlockEmbed]
+    /// Whether a heading's section is folded away, for measuring what's left.
+    var isFolded: @MainActor (UUID) -> Bool = { _ in false }
+    var isPrinting = false
 
     /// The embeds every editor and every PDF has, before the app's own.
     static let builtIn: [BlockKind: BlockEmbed] = [
         .divider: DividerEmbed(),
         .image: ImageEmbed(),
         .table: TableEmbed(),
+        .columns: ColumnsEmbed(),
     ]
 
     func embed(_ kind: BlockKind) -> BlockEmbed { embeds[kind] ?? UnknownEmbed() }
@@ -69,7 +80,7 @@ struct BlockText {
                     result.append(NSAttributedString(string: run.text.replacingOccurrences(of: "\n", with: Self.lineBreak), attributes: attributes))
                 }
             } else {
-                result.append(NSAttributedString(string: Self.object, attributes: [.attachment: EmbedAttachment(block, embed(block.kind), theme)]))
+                result.append(NSAttributedString(string: Self.object, attributes: [.attachment: EmbedAttachment(block, self)]))
             }
             result.append(NSAttributedString(string: "\n"))
             result.addAttribute(.block, value: BlockInfo(block), range: NSRange(location: start, length: result.length - start))

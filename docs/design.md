@@ -79,6 +79,33 @@ A table is an embed whose cells are small text views. Its rows are in the block'
 
 Moving to another cell waits until the keyboard has finished with Tab or Return. Moving at once makes it carry on with what it knew about the old cell, such as a capital that was due.
 
+## Blocks that hold blocks
+
+Columns are a *container*: a block with named parts that each hold blocks.
+
+**In the document** the list stays flat. The container comes first, with its parts' ids in `props["parts"]`. The blocks in it follow as ordinary blocks, each with `props["in"]` saying which container and part it's in. So every block is merged by itself, and an app that doesn't know the kind shows a placeholder and then all the words. Merging can leave the list untidy: a block whose container is gone, or a part with nothing in it. `BlockTree.nest` puts that right, the same way on every device, and never drops a block.
+
+**In the editor** the list is a tree. `BlockTree.nest` moves the blocks into their container's `contents`, and `flatten` moves them back. The container is an embed in the main text, and its paragraph has the only true copy of what's in it.
+
+- `PartsView` keeps a `BlockTextView` for each part, so typing, menus, folding, tables and drawings are the same code as in the main text.
+- A part passes its changes up as a change to the container's `contents`. That is what's recorded, so there's one undo history, in order. `History` also notes where the caret was in the part.
+- The main text passes changes made any other way, such as undo or merging, down through `PartsView.show`.
+- `BlockEditor.text` is the text with the caret, and commands act on it. `editor.view` is always the main text.
+- To move blocks between texts, use `BlockTextView.rearrange` with the functions in `BlockTree`. It's one step to undo, and the caret stays with its words.
+- `PartHeights` works out how tall a part is without a view, and remembers each block. PDFs lay parts out again with a `BlockRenderer` for each.
+
+Containers don't go inside one another. Whatever puts one there gets its blocks one after the other instead.
+
+To make another kind:
+
+1. Add it to `BlockKind.containers`. That covers merging, copying, search, Markdown and moving blocks.
+2. Write a `PartsEmbed` and register it in `BlockText.builtIn`. Its `layout` says where each part goes. Leave out a part that isn't on show, as tabs would, and its text is hidden. `printed` can give other blocks to print in its place, such as each tab's name and then its contents.
+3. For anything around the parts, such as a row of tabs, subclass `PartsView`, override `arranged`, and return it from `makeView`. Start the parts' frames lower down to leave room.
+4. Keep what goes with a part, such as its name, in its `BlockPart.props`, and change it with `editor.change`.
+5. Give `HTML.write` a case if the parts shouldn't simply follow one another.
+
+`ColumnsEmbed` is an example of all of these.
+
 ## Folding
 
 Folded blocks stay in the text. `NSTextContentStorageDelegate` tells the layout to pass over their paragraphs, so nothing about the document changes, and folding is not saved in it.
@@ -87,6 +114,6 @@ Only folding hides things. If an edit puts blocks that were in sight under a fol
 
 ## Limits
 
-- Blocks are in one column. Side-by-side columns don't fit a single text view and would need an embed.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside columns or tables.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - Code isn't coloured.

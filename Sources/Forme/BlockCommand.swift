@@ -21,6 +21,12 @@ public enum BlockCommand: Hashable, Sendable {
     case fold
     /// Changes the table with the caret in it.
     case table(TableCommand)
+    /// Adds this many empty columns.
+    case columns(Int)
+    /// Makes columns of the block and the one above it.
+    case putBeside
+    /// Changes the columns with the caret in them.
+    case column(ColumnCommand)
     /// One of the app's own.
     case insert(BlockInsert)
     case undo, redo
@@ -28,7 +34,10 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)]
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)] + (2...4).map(columns)
+
+    /// Containers don't go in one another, so these aren't offered there.
+    var makesContainer: Bool { if case .columns = self { true } else { false } }
 
     public var title: String {
         switch self {
@@ -65,6 +74,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .addBlock: "Add a block"
         case .fold: "Fold section"
         case .table(let command): command.title
+        case .columns(let count): "\(count) columns"
+        case .putBeside: "Put beside the block above"
+        case .column(let command): command.title
         case .insert(let insert): insert.title
         case .undo: "Undo"
         case .redo: "Redo"
@@ -118,6 +130,10 @@ public enum BlockCommand: Hashable, Sendable {
         case .addBlock: "plus"
         case .fold: "chevron.down"
         case .table(let command): command.symbol
+        case .columns(2): "rectangle.split.2x1"
+        case .columns: "rectangle.split.3x1"
+        case .putBeside: "rectangle.righthalf.inset.filled"
+        case .column(let command): command.symbol
         case .insert(let insert): insert.symbol
         case .undo: "arrow.uturn.backward"
         case .redo: "arrow.uturn.forward"
@@ -138,6 +154,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
         case .turnInto(.table): ["grid", "columns", "rows"]
         case .addImage: ["photo", "picture"]
+        case .columns: ["columns", "side by side", "layout"]
         case .insert(let insert): insert.aliases
         default: []
         }
