@@ -36,6 +36,16 @@ Each block carries a `Version`: how many times each device has changed it. Compa
 
 Merging gives the same answer whichever way round the copies are, so devices agree without talking to each other. It works by block, not by letter: two people typing in the same paragraph at once would get two paragraphs. Live collaboration would need something finer.
 
+## A document's settings
+
+`DocumentSettings` holds how one document looks, such as its font: named values, each with a `Version` of its own, so two settings changed on two devices are both kept. `BlockEditor.set` changes one as a step that can be undone. `BlockTheme.applying` turns the app's theme into the document's, for the screen and for PDFs alike, and `BlockEditor.restyle` shows the document afresh when either changes.
+
+An app from before there were settings leaves them out when it saves.
+
+## Colours
+
+`BlockColor` is a name, and `BlockTheme` has its shades. On words it's a `TextStyle`, `.color(_)` or `.background(_)`. On a whole block it's `Block.color` and `Block.background`.
+
 ## Newer documents
 
 A kind this version doesn't know is kept as it is and shown as a placeholder, so editing a document in an older app doesn't lose it. `BlockDocument.format` is for changes too large for that. Apps should refuse to save over a document whose `format` is higher than `BlockDocument.format`.

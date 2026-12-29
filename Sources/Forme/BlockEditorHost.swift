@@ -117,6 +117,11 @@ final class BlockEditorHost: UIView {
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
 
+    func restyle() {
+        backgroundColor = text.theme.background
+        dropLine.backgroundColor = text.theme.accent
+    }
+
     // MARK: Handle
 
     /// Opens the options. Kept apart from the handle, which has to tell a tap from a drag.

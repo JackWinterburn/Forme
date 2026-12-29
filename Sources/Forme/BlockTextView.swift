@@ -28,7 +28,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
 
     /// Weak, because the view can stay on screen a moment longer than the document is open.
     private(set) weak var editor: BlockEditor?
-    let format: BlockText
+    private(set) var format: BlockText
     var theme: BlockTheme { format.theme }
 
     let history = History()
@@ -193,6 +193,19 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         updateHidden()
         showCaret()
         refresh()
+    }
+
+    /// Shows the same blocks in another theme.
+    func restyle(_ format: BlockText) {
+        self.format = format
+        backgroundColor = theme.background
+        tintColor = theme.accent
+        // They were made to match the old one.
+        for entry in embedViews.values { entry.view.removeFromSuperview() }
+        embedViews = [:]
+        laidOutWidth = 0
+        show(blocks, keepsHistory: true)
+        host?.restyle()
     }
 
     func select(_ selection: Selection) {
