@@ -230,6 +230,23 @@ struct FindTests {
         }
     }
 
+    @Test func formulas() async throws {
+        let typist = Typist([Block(.paragraph, RichText([.init("so "), .equation("x^2 + a"), .init(" is x")]))]), search = typist.view.search
+        typist.window.makeKeyAndVisible()
+        layOut(typist)
+        let matches = search.matches("x", [], .contains)
+        #expect(matches.count == 2)
+        search.decorate(foundTextRange: matches[0], document: nil, usingStyle: .highlighted)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try yellow(typist).bright > 200, "the formula it's in")
+        search.replace(foundTextRange: matches[0], document: nil, withText: "y")
+        #expect(typist.editor.document.blocks[0].text.runs.flatMap { $0.equations ?? [] } == ["y^2 + a"])
+        search.replaceAll(search.matches("$y", [], .contains), with: "b")
+        #expect(words(typist) == ["so b^2 + a$ is x"] && !typist.editor.document.blocks[0].text.runs.contains { $0.styles.contains(.equation) })
+        typist.editor.run(.undo)
+        #expect(typist.editor.document.blocks[0].text.runs.contains { $0.equations == ["y^2 + a"] })
+    }
+
     /// The last block of a text has one line more than was written, which coloured code used to draw.
     @Test func codeAtTheEndIsDrawnOnce() throws {
         var columns = Block.columns(2)
@@ -239,7 +256,7 @@ struct FindTests {
         typist.window.makeKeyAndVisible()
         layOut(typist)
         let fragment = try #require(typist.view.partTexts.first?.visibleBlocks().first?.fragment)
-        #expect(fragment.writtenLines.map(\.characterRange) == [NSRange(location: 0, length: 10), NSRange(location: 10, length: fragment.writtenLines.last?.characterRange.length ?? 0)])
+        #expect(fragment.writtenLines.map(\.characterRange.location) == [0, 10] && fragment.writtenLines.allSatisfy { $0.typographicBounds.width > 50 })
     }
 
     @Test func wholeWordsAndCapitals() {

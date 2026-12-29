@@ -19,13 +19,15 @@ final class BlockFragment: NSTextLayoutFragment {
     var info: BlockInfo? { attributes[.block] as? BlockInfo }
 
     /// The lines with words on. After the last newline of all the system adds one more: empty, or the last line again with no width
-    /// if the paragraph has several.
+    /// if the paragraph has several, before or after the real one.
     var writtenLines: [NSTextLineFragment] {
-        var end = -1
-        let lines = textLineFragments.filter { line in
-            guard line.characterRange.length > 0, line.characterRange.location >= end else { return false }
-            end = NSMaxRange(line.characterRange)
-            return true
+        var lines: [NSTextLineFragment] = []
+        for line in textLineFragments where line.characterRange.length > 0 {
+            if let last = lines.last, last.characterRange == line.characterRange {
+                if line.typographicBounds.width > last.typographicBounds.width { lines[lines.count - 1] = line }
+            } else {
+                lines.append(line)
+            }
         }
         return lines.isEmpty ? Array(textLineFragments.prefix(1)) : lines
     }

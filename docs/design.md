@@ -220,6 +220,6 @@ The system's find bar only looks through one text view, so `BlockTextView` gives
 
 ## Limits
 
-- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside tables or captions.
+- A selection can't go from one column to the next, or from a column to the text around it, except as Select All. Find doesn't look inside tables, captions or equations on a line of their own.
 - Dragging words from one place to another is off, because it would carry the ends of paragraphs with it.
 - `@` and `:` don't offer dates and emoji in a table's cells.

@@ -136,7 +136,8 @@ final class DocumentSearch: NSObject, UITextSearching {
     }
 
     private func mark(_ match: Match, _ style: UITextSearchFoundTextStyle, in text: BlockTextView) {
-        guard let manager = text.textLayoutManager, let range = text.range(of: match), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
+        // A formula is marked whole, as the source that's in it isn't on screen.
+        guard let manager = text.textLayoutManager, let range = text.range(of: match).map({ text.aroundEquations($0, from: NSRange()) }), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: range.length), let words = NSTextRange(location: start, end: end) else { return }
         redraw(text)
         manager.removeRenderingAttribute(.backgroundColor, for: words)
@@ -210,10 +211,12 @@ final class DocumentSearch: NSObject, UITextSearching {
 
     /// New words look like those they take the place of.
     private static func replacing(_ ranges: [NSRange], in words: RichText, with text: String) -> RichText {
-        ranges.sorted { $0.location > $1.location }.reduce(words) { words, range in
+        let result = ranges.sorted { $0.location > $1.location }.reduce(words) { words, range in
             let range = range.location..<NSMaxRange(range), old = words.slice(range).runs.first
             return words.replacing(range, with: RichText(text.isEmpty ? [] : [.init(text, old?.styles ?? [], link: old?.link)]))
         }
+        // What's left of a formula that was cut into is only words.
+        return RichText(result.runs.map { $0.styles.contains(.equation) && $0.equations == nil ? .init($0.text, $0.styles.subtracting([.equation]), link: $0.link) : $0 })
     }
 
     /// The words may not be where they were, so the find bar looks again once there's been a moment without a change.
