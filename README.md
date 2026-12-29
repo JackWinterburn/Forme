@@ -16,6 +16,7 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 - **Images:** drag their sides to resize them, align them, write a caption, or see them full screen
 - **Tables:** column widths, header rows and columns, coloured cells and merged cells
 - **Folding:** a heading can hide everything beneath it
+- **Contents:** a table of contents that keeps itself up to date, and the headings beside the document when there's room
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time
 - **Export:** PDF, Markdown and HTML
@@ -48,6 +49,8 @@ struct Page: View {
 **Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name. To offer **Replace**, set `onReplaceImage` and call `replaceImage`.
 
 **Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
+
+**Contents.** With room beside the words, the headings are listed at the edge of the window. Set `floatsContents` to false to leave them out, or the document's own setting `floatingContents` for one document. `insert([Block(.contents)])` puts a table of contents in the text.
 
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 

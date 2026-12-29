@@ -10,6 +10,7 @@ public enum HTML {
     /// `image` gives the address to write for an image's source, or nil to leave the picture out, as when it's a file only this
     /// app has.
     public static func write(_ blocks: [Block], image: (String) -> String? = { isSafe($0) ? $0 : nil }) -> String {
+        let (blocks, anchors) = blocks.writingOutContents()
         var result = ""
         var open: [String] = []
         for block in blocks {
@@ -26,7 +27,9 @@ public enum HTML {
                 continue
             }
             while let tag = open.popLast() { result += "</\(tag)>" }
-            let text = inline(block.text), style = style(block)
+            let text = inline(block.text), style = style(block), start = result.endIndex
+            // Into the tag about to be written, whatever its level.
+            defer { if let anchor = anchors[block.id], let end = result[start...].firstIndex(of: ">") { result.insert(contentsOf: " id=\"\(escaped(anchor))\"", at: end) } }
             switch block.kind {
             case .heading1: result += "<h1\(style)>\(text)</h1>"
             case .heading2: result += "<h2\(style)>\(text)</h2>"

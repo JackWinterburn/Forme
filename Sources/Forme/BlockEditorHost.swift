@@ -71,6 +71,7 @@ final class BlockEditorHost: UIView {
     private var menuAnchor = CGRect.zero
     private var drag: (range: NSRange, target: Int?, ghost: UIView, offset: CGFloat)?
     private var autoscroll: CADisplayLink?
+    let rail: ContentsRail
 
     private func inset() {
         var all = insets
@@ -88,6 +89,7 @@ final class BlockEditorHost: UIView {
     init(_ text: BlockTextView) {
         self.text = text
         handle = BlockHandle(text.theme.faint)
+        rail = ContentsRail(text)
         super.init(frame: .zero)
         backgroundColor = text.theme.background
         text.removeFromSuperview()
@@ -98,6 +100,9 @@ final class BlockEditorHost: UIView {
             addSubview(view)
         }
         overlay.onLayout = { [weak self] in self?.placeMenu() }
+
+        overlay.addSubview(rail)
+        addGestureRecognizer(rail.outsideTap)
 
         handle.isHidden = true
         handle.onPress = { [weak self] in self?.openOptions() }
@@ -120,6 +125,7 @@ final class BlockEditorHost: UIView {
     func restyle() {
         backgroundColor = text.theme.background
         dropLine.backgroundColor = text.theme.accent
+        rail.restyle()
     }
 
     // MARK: Handle
@@ -130,12 +136,14 @@ final class BlockEditorHost: UIView {
     func layoutOverlay(_ visible: [(info: BlockInfo, fragment: BlockFragment, location: Int)]) {
         self.visible = visible
         placeHandle()
+        rail.follow(visible)
         if drag != nil { updateDrag() }
     }
 
     func scrolled() {
         placeMenu()
         placeHandle()
+        rail.scrolled()
     }
 
     /// Beside the block under the pointer, or else the one with the caret.

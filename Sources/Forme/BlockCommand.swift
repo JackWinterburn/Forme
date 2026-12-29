@@ -34,7 +34,7 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)]
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents)]
     /// What it offers besides, once enough has been typed to know that a colour is wanted.
     static let colors: [BlockCommand] = (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map(blockColor)
 
@@ -62,6 +62,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.code): "Code"
         case .turnInto(.divider): "Divider"
         case .turnInto(.table): "Table"
+        case .turnInto(.contents): "Table of contents"
         case .turnInto(let kind): kind.rawValue.capitalized
         case .indent: "Indent"
         case .outdent: "Outdent"
@@ -120,6 +121,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.code): "curlybraces"
         case .turnInto(.divider): "minus"
         case .turnInto(.table): "tablecells"
+        case .turnInto(.contents): "list.bullet.indent"
         case .turnInto: "square.dashed"
         case .indent: "increase.indent"
         case .outdent: "decrease.indent"
@@ -154,6 +156,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.callout): ["note", "info", "box"]
         case .turnInto(.divider): ["line", "rule", "separator", "hr"]
         case .turnInto(.table): ["grid", "columns", "rows"]
+        case .turnInto(.contents): ["contents", "toc", "outline", "index", "headings"]
         case .addImage: ["photo", "picture"]
         case .insert(let insert): insert.aliases
         default: []

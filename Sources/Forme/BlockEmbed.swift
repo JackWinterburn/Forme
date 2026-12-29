@@ -12,7 +12,7 @@ public protocol BlockEmbed {
     func height(_ block: Block, width: CGFloat, theme: BlockTheme) -> CGFloat
     /// Made once for each block and then only moved, so it can hold its own state.
     func makeView(_ block: Block, editor: BlockEditor) -> UIView
-    /// The block's details changed.
+    /// The block's details changed, or the outline it reads did.
     func update(_ view: UIView, _ block: Block, editor: BlockEditor)
     /// Draws it into a PDF or a picture. `image` finds the file for an image's source.
     func draw(_ block: Block, in rect: CGRect, theme: BlockTheme, image: (String) -> URL?)
@@ -22,6 +22,11 @@ public protocol BlockEmbed {
     func focus(_ view: UIView) -> Bool
     /// Where a PDF can break a block too tall for its page, measured down from its top.
     func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat]
+    /// Places in it that lead to other blocks, measured from its top left corner, for a PDF.
+    func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)]
+    /// For one that's made from the document's headings as well as its own block: itself, with those to read. Its blocks are
+    /// measured and updated again whenever the headings change. Each document asks for one of its own.
+    func reading(_ outline: BlockOutline) -> BlockEmbed?
 }
 
 extension BlockEmbed {
@@ -29,6 +34,8 @@ extension BlockEmbed {
     public var isInteractive: Bool { false }
     public func focus(_ view: UIView) -> Bool { false }
     public func cuts(_ block: Block, width: CGFloat, theme: BlockTheme) -> [CGFloat] { [] }
+    public func links(_ block: Block, width: CGFloat, theme: BlockTheme) -> [(rect: CGRect, block: UUID)] { [] }
+    public func reading(_ outline: BlockOutline) -> BlockEmbed? { nil }
 }
 
 /// A view with something of its own to add to its block's options.
