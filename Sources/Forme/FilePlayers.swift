@@ -59,6 +59,8 @@ final class AudioPlayerView: UIView, FileContent, BlockPlayer {
         button.tintColor = editor.theme.accent
         button.isPointerInteractionEnabled = true
         button.addAction(UIAction { [weak self] _ in self?.toggle() }, for: .touchUpInside)
+        // A Mac’s own slider can’t be coloured, and stops the app if it’s asked to be.
+        slider.preferredBehavioralStyle = .pad
         slider.minimumTrackTintColor = editor.theme.accent
         slider.accessibilityLabel = "Position"
         slider.addAction(UIAction { [weak self] _ in self?.scrubbed() }, for: .valueChanged)

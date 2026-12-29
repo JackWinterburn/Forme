@@ -58,6 +58,20 @@ struct ColumnsTests {
 
     private func wait(_ condition: () -> Bool) async throws { for _ in 0..<50 where !condition() { try await Task.sleep(for: .milliseconds(20)) } }
 
+    @Test func aPointInAColumnIsInTheBlockThere() throws {
+        let typist = try open([], [words("First", "Second block", "Third one here"), words("Other")], []).typist
+        let column = try text(typist, 0), manager = try #require(column.textLayoutManager)
+        for (info, fragment, start) in column.visibleBlocks() {
+            let frame = column.frame(of: fragment), point = CGPoint(x: frame.minX + 30, y: frame.midY)
+            let position = try #require(column.closestPosition(to: point))
+            #expect(column.info(at: column.offset(from: column.beginningOfDocument, to: position)).id == info.id)
+            // What a pointer uses.
+            let found = manager.textSelectionNavigation.textSelections(interactingAt: point, inContainerAt: manager.documentRange.location, anchors: [], modifiers: [], selecting: false, bounds: column.bounds)
+            let place = try #require(found.first?.textRanges.first?.location)
+            #expect(column.info(at: manager.offset(from: manager.documentRange.location, to: place)).id == info.id, "from \(start)")
+        }
+    }
+
     /// The document with columns as [left|right], and commas between the blocks of one.
     private func shape(_ editor: BlockEditor) -> [String] {
         BlockTree.nest(editor.document.blocks).map { block in

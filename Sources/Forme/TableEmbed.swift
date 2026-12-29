@@ -191,6 +191,8 @@ final class TableBlockView: UIView, EmbedOptions {
     let frameOfChosen = ChosenCells()
     /// Where a mouse or trackpad last was, in the table's own coordinates. Nil until there's been one.
     var pointer: CGPoint?
+    /// The cell that a pointer’s drag began in.
+    weak var draggedFrom: TableCell?
 
     init(_ block: Block, _ editor: BlockEditor) {
         self.editor = editor

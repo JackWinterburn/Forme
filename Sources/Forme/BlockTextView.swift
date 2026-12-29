@@ -670,6 +670,15 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         if textContainerInset.top != top { textContainerInset.top = top }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// A Mac's find bar goes at the top of this, where the floating bars would cover it.
+    override var safeAreaInsets: UIEdgeInsets {
+        var insets = super.safeAreaInsets
+        if !isPart, let host { insets.top = max(insets.top, host.insets.top) }
+        return insets
+    }
+    #endif
+
     /// Room for floating bars arrives after the text does. At the top, stay at the top.
     override func adjustedContentInsetDidChange() {
         super.adjustedContentInsetDidChange()
@@ -693,8 +702,11 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         }
         guard let viewport = manager.textViewportLayoutController.viewportRange else { return [] }
         let bottom = bounds.maxY - textContainerInset.top + 200
-        var result: [(BlockInfo, BlockFragment, Int)] = []
-        manager.enumerateTextLayoutFragments(from: viewport.location, options: []) { fragment in
+        var result: [(BlockInfo, BlockFragment, Int)] = [], start = viewport.location
+        // After scrolling up, the system's range still begins where the page was.
+        let above = CGPoint(x: textContainer.size.width / 2, y: max(bounds.minY - textContainerInset.top - 200, 0))
+        if let first = manager.textLayoutFragment(for: above), first.state == .layoutAvailable, first.rangeInElement.location.compare(start) == .orderedAscending { start = first.rangeInElement.location }
+        manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
             // One that isn't laid out yet has no place, so it can't say that it's too far down.
             if fragment.state != .layoutAvailable, fragment.rangeInElement.location.compare(viewport.endLocation) != .orderedAscending { return false }
             if let fragment = fragment as? BlockFragment, let info = fragment.info {
@@ -1039,7 +1051,7 @@ extension BlockTextView: UITextViewDelegate {
 private final class EndlessContainer: NSTextContainer {
     override var size: CGSize {
         get { super.size }
-        set { super.size = CGSize(width: newValue.width, height: 0) }
+        set { super.size = CGSize(width: newValue.width, height: 10_000_000) } // 0 is endless too, but then a touch anywhere counts as one on the first line
     }
 }
 #endif
