@@ -51,7 +51,7 @@ struct MediaTests {
         #expect(Markdown.write([film]) { _ in "" } == "My film (1).mov")
         #expect(Markdown.write([.bookmark(Bookmark("https://a.b/c_(d)"))]) == "[https://a.b/c\\_(d)](https://a.b/c_%28d%29)")
         #expect(HTML.write([bookmark]) == "<p><a href=\"https://www.example.com/a/b\">Herons</a></p>")
-        #expect(HTML.write([film]) == "<p>My film (1).mov</p>" && HTML.write([film]) { "files/\($0)" }.contains("href=\"files/0A.mov\""))
+        #expect(HTML.write([film]) == "<p>My film (1).mov</p>" && HTML.write([film], image: { "files/\($0)" }).contains("href=\"files/0A.mov\""))
         // A link once it's read back.
         #expect(Markdown.read(Markdown.write([bookmark])).first?.text.runs.first == .init("Herons", link: "https://www.example.com/a/b"))
     }
