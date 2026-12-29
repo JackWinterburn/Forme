@@ -49,8 +49,13 @@ public final class BlockEditor {
     /// While an embed's view has a menu open. The system would give the text the focus then, as if someone had gone back to writing.
     @ObservationIgnored public var keepsFocusAway = false
 
-    @ObservationIgnored public let theme: BlockTheme
-    @ObservationIgnored let format: BlockText
+    /// The app's, with the document's own settings on top.
+    @ObservationIgnored public var theme: BlockTheme { format.theme }
+    /// The app's alone. Setting it shows the document afresh.
+    @ObservationIgnored public var baseTheme: BlockTheme { didSet { restyle() } }
+    @ObservationIgnored private(set) var format: BlockText
+    /// The document's own settings, such as its font. Change them with `set`.
+    public private(set) var settings: DocumentSettings
     @ObservationIgnored private let device: String
     @ObservationIgnored private var saved: BlockDocument
     @ObservationIgnored private var isStale = false
@@ -61,9 +66,10 @@ public final class BlockEditor {
     ///   - embeds: Views for your own kinds of block.
     public init(_ document: BlockDocument, device: String, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:]) {
         self.device = device
-        self.theme = theme
+        baseTheme = theme
         saved = document
-        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed(), .table: TableEmbed()].merging(embeds) { $1 })
+        settings = document.settings
+        format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
         view = BlockTextView(self)
         view.load(document.blocks)
     }
@@ -85,10 +91,34 @@ public final class BlockEditor {
         let merged = BlockDocument.merge(mine, other)
         guard merged != mine else { return }
         saved = merged
+        if settings != merged.settings {
+            settings = merged.settings
+            restyle()
+        }
         let same = merged.blocks.count == mine.blocks.count && zip(merged.blocks, mine.blocks).allSatisfy { $0.id == $1.id && $0.hasSameContent(as: $1) }
         if !same { view.show(merged.blocks) }
         // Showing them isn't a change made here.
         isStale = false
+    }
+
+    /// Changes one of the document's settings, or with nil goes back to the usual. Can be undone.
+    public func set(_ key: String, to value: JSONValue?, name: String) {
+        let before = settings[key]
+        guard value != before else { return }
+        put(key, value)
+        recordUndo(name, undo: { [weak self] in self?.put(key, before) }, redo: { [weak self] in self?.put(key, value) })
+    }
+
+    private func put(_ key: String, _ value: JSONValue?) {
+        guard saved.set(key, to: value, by: device) else { return }
+        settings = saved.settings
+        restyle()
+        onChange?()
+    }
+
+    private func restyle() {
+        format.theme = baseTheme.applying(settings)
+        view.restyle(format)
     }
 
     public func run(_ command: BlockCommand) { if view.field?.run(command) != true { view.run(command) } }

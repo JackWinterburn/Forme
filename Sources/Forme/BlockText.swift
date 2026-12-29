@@ -46,6 +46,13 @@ struct BlockText {
     var theme: BlockTheme
     var embeds: [BlockKind: BlockEmbed]
 
+    /// The embeds every editor and every PDF has, before the app's own.
+    static let builtIn: [BlockKind: BlockEmbed] = [
+        .divider: DividerEmbed(),
+        .image: ImageEmbed(),
+        .table: TableEmbed(),
+    ]
+
     func embed(_ kind: BlockKind) -> BlockEmbed { embeds[kind] ?? UnknownEmbed() }
 
     // MARK: Writing

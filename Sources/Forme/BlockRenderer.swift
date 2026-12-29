@@ -17,11 +17,11 @@ public struct BlockRenderer {
 
     /// - Parameter width: The width of the words, without margins.
     public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
-        var theme = theme
+        var theme = theme.applying(document.settings)
         theme.followsTextSize = false
         self.theme = theme
         self.image = image
-        format = BlockText(theme: theme, embeds: [.divider: DividerEmbed(), .image: ImageEmbed(), .table: TableEmbed()].merging(embeds) { $1 })
+        format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
         supplier = FragmentSupplier(theme: theme)
         let container = NSTextContainer(size: CGSize(width: width, height: 0))
         container.lineFragmentPadding = 0

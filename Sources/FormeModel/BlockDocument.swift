@@ -13,10 +13,34 @@ public struct BlockDocument: Hashable, Codable, Sendable {
     /// Blocks that were deleted, so a copy from another device can't bring them back.
     public private(set) var deleted: [String: Version]
 
-    public init(_ blocks: [Block] = []) {
+    /// Its font and the like.
+    public private(set) var settings: DocumentSettings
+
+    public init(_ blocks: [Block] = [], settings: DocumentSettings = DocumentSettings()) {
         self.blocks = blocks
+        self.settings = settings
         order = Version()
         deleted = [:]
+    }
+
+    private enum Key: String, CodingKey { case format, blocks, order, deleted, settings }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Key.self)
+        format = try values.decode(Int.self, forKey: .format)
+        blocks = try values.decode([Block].self, forKey: .blocks)
+        order = try values.decode(Version.self, forKey: .order)
+        deleted = try values.decode([String: Version].self, forKey: .deleted)
+        settings = try values.decodeIfPresent(DocumentSettings.self, forKey: .settings) ?? DocumentSettings()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        try values.encode(format, forKey: .format)
+        try values.encode(blocks, forKey: .blocks)
+        try values.encode(order, forKey: .order)
+        try values.encode(deleted, forKey: .deleted)
+        if !settings.isEmpty { try values.encode(settings, forKey: .settings) }
     }
 
     /// Everything written in it, one block to a line, for searching.
@@ -60,6 +84,10 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         return changed
     }
 
+    /// Changes one setting of the document, or with nil goes back to the usual.
+    @discardableResult
+    public mutating func set(_ key: String, to value: JSONValue?, by device: String) -> Bool { settings.set(key, to: value, by: device) }
+
     // MARK: Merging
 
     /// Combines two copies. The result is the same whichever way round they are given, so every device that merges the same
@@ -81,6 +109,7 @@ public struct BlockDocument: Hashable, Codable, Sendable {
         result.blocks = []
         result.order = first.order.merged(with: second.order)
         result.deleted = first.deleted.merging(second.deleted) { $0.merged(with: $1) }
+        result.settings = first.settings.merged(with: second.settings)
 
         /// Nil when the other copy deleted the block knowing about every change to it.
         func surviving(_ block: Block, in other: BlockDocument) -> Block? {
