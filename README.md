@@ -8,8 +8,9 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, three sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
-- **Styles:** bold, italic, underline, strikethrough, highlight, inline code and links
+- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
+- **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
+- **Page style:** a serif or monospaced font, smaller text and full width, for each document
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
 - **Folding:** a heading can hide everything beneath it
@@ -51,6 +52,12 @@ struct Page: View {
 
 **Links of your own.** Add your app's scheme to `linkSchemes` and handle it in `onOpenLink`. `insertLink` puts one in the text.
 
+**Page style.** `editor.pageStyle` is the document's font, size and width. To start new documents with one, use `document.set(style, by: device)`.
+
+**Counting.** `editor.wordCount` and `editor.selectionWordCount` give words, characters and a rough reading time. They read everything, so ask when a menu opens and not with each change. A SwiftUI menu that reads `editor.revision` counts afresh each time it opens.
+
+**The menu beside a block.** `blockActions` adds items of your own, such as copying a link to it. `editor.reveal(id, flashing: true)` goes to a block and lights it up, and `editor.remove` takes blocks away.
+
 **Menu bar.** Call `BlockMenu.install(in: builder)` from your app delegate's `buildMenu(with:)`. Without it the shortcuts still work.
 
 **Export.** `BlockRenderer(document, width: 475) { … }.pdf(title:)` makes a PDF. `Markdown.write` and `HTML.write` take `document.blocks`.
@@ -65,9 +72,10 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | --- | --- |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X ⇧⌘H ⌘E | Strikethrough, highlight, inline code |
+| ⇧⌘C | Last colour used |
 | ⌘K | Link |
 | ⌥⌘0 | Text |
-| ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings |
+| ⌥⌘1 ⌥⌘2 ⌥⌘3 | Headings 1 to 3 |
 | ⌥⌘4 ⌥⌘5 ⌥⌘6 | To-do, bulleted and numbered lists |
 | ⌥⌘7 ⌥⌘8 ⌥⌘9 | Quote, code, callout |
 | Tab ⇧Tab, or ⌘] ⌘[ | Indent, outdent |

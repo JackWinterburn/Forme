@@ -21,20 +21,21 @@ public enum HTML {
                     open.append(tag)
                 }
                 let box = block.kind == .todo ? "<input type=\"checkbox\"\(block.isDone ? " checked" : "")> " : ""
-                result += "<li>\(box)\(inline(block.text))</li>"
+                result += "<li\(style(block))>\(box)\(inline(block.text))</li>"
                 continue
             }
             while let tag = open.popLast() { result += "</\(tag)>" }
-            let text = inline(block.text), start = result.endIndex
+            let text = inline(block.text), style = style(block), start = result.endIndex
             // Into the tag about to be written, whatever its level.
             defer { if let anchor = anchors[block.id], let end = result[start...].firstIndex(of: ">") { result.insert(contentsOf: " id=\"\(escaped(anchor))\"", at: end) } }
             switch block.kind {
-            case .heading1: result += "<h1>\(text)</h1>"
-            case .heading2: result += "<h2>\(text)</h2>"
-            case .heading3: result += "<h3>\(text)</h3>"
-            case .quote: result += "<blockquote>\(text)</blockquote>"
-            case .callout: result += "<aside>\(text)</aside>"
-            case .code: result += "<pre><code>\(escaped(block.text.plain))</code></pre>"
+            case .heading1: result += "<h1\(style)>\(text)</h1>"
+            case .heading2: result += "<h2\(style)>\(text)</h2>"
+            case .heading3: result += "<h3\(style)>\(text)</h3>"
+            case .heading4: result += "<h4\(style)>\(text)</h4>"
+            case .quote: result += "<blockquote\(style)>\(text)</blockquote>"
+            case .callout: result += "<aside\(block.icon.stored.map { " data-icon=\"\(escaped($0))\"" } ?? "")\(style)>\(text)</aside>"
+            case .code: result += "<pre\(style)><code>\(escaped(block.text.plain))</code></pre>"
             case .divider: result += "<hr>"
             case .image: break
             case .table:
@@ -43,7 +44,7 @@ public enum HTML {
                     let tag = index == 0 && table.hasHeader ? "th" : "td"
                     return "<tr>" + row.map { "<\(tag)>\(inline($0))</\(tag)>" }.joined() + "</tr>"
                 }.joined() + "</table>"
-            default: result += "<p>\(text)</p>"
+            default: result += "<p\(style)>\(text)</p>"
             }
         }
         while let tag = open.popLast() { result += "</\(tag)>" }
@@ -52,10 +53,14 @@ public enum HTML {
 
     private static let tags: [(TextStyle, String)] = [(.highlight, "mark"), (.bold, "strong"), (.italic, "em"), (.underline, "u"), (.strikethrough, "s"), (.code, "code")]
 
+    private static func style(_ block: Block) -> String { CSSColor.write([.text(block.color), .background(block.background)]) }
+
     private static func inline(_ text: RichText) -> String {
         text.runs.map { run in
             var html = escaped(run.text).replacingOccurrences(of: "\n", with: "<br>")
             for (style, tag) in tags.reversed() where run.styles.contains(style) { html = "<\(tag)>\(html)</\(tag)>" }
+            let style = CSSColor.write([.text(run.styles.color), .background(run.styles.background)])
+            if !style.isEmpty { html = "<span\(style)>\(html)</span>" }
             if let link = run.link { html = "<a href=\"\(escaped(link))\">\(html)</a>" }
             return html
         }.joined()
@@ -80,6 +85,8 @@ public enum HTML {
         /// Google Docs wraps everything in a bold tag that says it isn't bold.
         var removes: Set<TextStyle> = []
         var link: String?
+        /// The colours of a whole block, and a callout's icon.
+        var props: [String: JSONValue] = [:]
     }
 
     private struct Reader {
@@ -97,6 +104,8 @@ public enum HTML {
             "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "aside", "pre", "hr", "table", "tr", "section",
             "article", "header", "footer", "main", "nav", "figure", "figcaption", "body", "dl", "dt", "dd", "details", "summary",
         ]
+        /// Those whose colours are the block's, and not only the words'.
+        private static let colored: Set<String> = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "aside", "pre"]
         private static let voidTags: Set<String> = ["br", "hr", "img", "input", "meta", "link", "col", "wbr", "source", "area", "base", "embed"]
         private static let skipped: Set<String> = ["script", "style", "head", "title", "svg", "noscript", "template"]
 
@@ -182,7 +191,8 @@ public enum HTML {
             case "a": element.link = tag.attributes["href"].flatMap { HTML.isSafe($0) ? $0 : nil }
             case "h1": kind = .heading1
             case "h2": kind = .heading2
-            case "h3", "h4", "h5", "h6": kind = .heading3
+            case "h3": kind = .heading3
+            case "h4", "h5", "h6": kind = .heading4
             case "pre": kind = .code
             case "blockquote": kind = .quote
             case "aside": kind = .callout
@@ -195,7 +205,16 @@ public enum HTML {
                 }
             default: break
             }
+            if name == "aside", let icon = tag.attributes["data-icon"] { element.props["icon"] = .string(icon) }
             if let css = tag.attributes["style"]?.lowercased().replacingOccurrences(of: " ", with: "") {
+                let (color, background) = CSSColor.read(css)
+                if Self.colored.contains(name) {
+                    if let color { element.props["color"] = .string(color.rawValue) }
+                    if let background { element.props["background"] = .string(background.rawValue) }
+                } else if !Self.blockTags.contains(name) {
+                    if let color { element.styles.put(.color(color)) }
+                    if let background { element.styles.put(.background(background)) }
+                }
                 if css.contains("font-weight:bold") || css.firstMatch(of: /font-weight:[6-9]00/) != nil { element.styles.insert(.bold) }
                 if css.contains("font-weight:normal") || css.contains("font-weight:400") { element.removes.insert(.bold); element.styles.remove(.bold) }
                 if css.contains("font-style:italic") { element.styles.insert(.italic) }
@@ -232,7 +251,10 @@ public enum HTML {
         private mutating func add(_ string: String) {
             let link = stack.last { $0.link != nil }?.link
             var styles: Set<TextStyle> = []
-            for element in stack { styles = styles.subtracting(element.removes).union(element.styles) }
+            for element in stack {
+                styles.subtract(element.removes)
+                element.styles.forEach { styles.put($0) }
+            }
             if isInside("pre") {
                 text.append(.init(string))
                 return
@@ -284,6 +306,8 @@ public enum HTML {
                 blocks[blocks.count - 1].text = .joined([blocks[blocks.count - 1].text, body])
             } else {
                 var block = Block(kind, body, indent: kind.isList ? min(max(listDepth - 1, 0), Block.maxIndent) : 0)
+                for element in stack { block.props.merge(element.props) { $1 } }
+                if kind != .callout { block.props["icon"] = nil }
                 if done, kind == .todo { block.isDone = true }
                 blocks.append(block)
             }

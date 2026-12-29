@@ -115,6 +115,8 @@ public struct BlockRenderer {
     private func extent(_ fragment: BlockFragment) -> Range<CGFloat> {
         let words = fragment.textBounds.offsetBy(dx: 0, dy: fragment.layoutFragmentFrame.minY)
         let padding = fragment.info?.kind == .code || fragment.info?.kind == .callout ? BlockTheme.boxPadding : 0
+        // One joined to the next goes right down to it, so there's no gap when both are on the page.
+        if let info = fragment.info, let band = fragment.band(info)?.rect { return (fragment.layoutFragmentFrame.minY + band.minY)..<(fragment.layoutFragmentFrame.minY + band.maxY) }
         return (words.minY - padding)..<max(words.maxY + padding, words.minY - padding + 1)
     }
 
