@@ -40,7 +40,7 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)] + (2...4).map(columns) + colors
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider)] + (2...4).map(columns)
 
     /// Containers don't go in one another, so these aren't offered there.
     var makesContainer: Bool { if case .columns = self { true } else { false } }
