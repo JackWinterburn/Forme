@@ -309,6 +309,13 @@ public struct BlockRenderer {
         }
         guard let text = storage.textStorage else { return }
         let toPage = output.cgContext.userSpaceToDeviceSpaceTransform
+        for (index, fragment) in fragments.enumerated() {
+            guard let info = fragment.info, !info.kind.isText, let url = format.embed(info.kind).address(info.block(RichText())) else { continue }
+            let inset = BlockTheme.inset(info.kind, indent: info.indent), extent = pages.extent(index, extent(fragment))
+            if slice.contains((extent.lowerBound + extent.upperBound) / 2) {
+                output.setURL(url, for: CGRect(x: inset, y: extent.lowerBound, width: (manager.textContainer?.size.width ?? 0) - inset, height: extent.upperBound - extent.lowerBound).applying(toPage))
+            }
+        }
         text.enumerateAttribute(.target, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let link = value as? String, let url = URL(string: link), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
                   let end = manager.location(start, offsetBy: range.length), let words = NSTextRange(location: start, end: end) else { return }

@@ -68,6 +68,9 @@ public final class BlockEditor {
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
 
+    /// What bookmarks and attached files need from your app.
+    @ObservationIgnored public let media = BlockMedia()
+
     /// While an embed's view has a menu open. The system would give the text the focus then, as if someone had gone back to writing.
     @ObservationIgnored public var keepsFocusAway = false
 
@@ -101,6 +104,7 @@ public final class BlockEditor {
         format = BlockText(theme: theme.applying(document.settings), embeds: BlockText.builtIn.merging(embeds) { $1 })
         format.isFolded = { [weak self] id in self?.view?.folded.contains(id) == true }
         view = BlockTextView(self)
+        media.attach(self)
         view.load(document.blocks)
     }
 

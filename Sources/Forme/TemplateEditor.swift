@@ -28,6 +28,7 @@ public final class TemplateDraft: Identifiable {
         editor.image = document.image
         editor.linkSchemes = document.linkSchemes
         editor.onImageFile = document.onImageFile
+        editor.media.follow(document.media)
         editor.floatsContents = false
         // They'd lead away from what's being written.
         editor.onOpenLink = { _ in }

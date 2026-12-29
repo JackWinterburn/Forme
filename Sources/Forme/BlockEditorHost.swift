@@ -251,6 +251,7 @@ final class BlockEditorHost: UIView {
         children += code
         children += date
         children += fold
+        children += text.linkOptions(handled)
         children += own + text.appActions(whole)
         children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
         children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }

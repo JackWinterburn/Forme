@@ -7,8 +7,8 @@ import Foundation
 public enum HTML {
     // MARK: Writing
 
-    /// `image` gives the address to write for an image's source, or nil to leave the picture out, as when it's a file only this
-    /// app has.
+    /// `image` gives the address to write for the source of an image or an attached file, or nil to leave the picture out and only
+    /// name the file, as when it's one only this app has.
     public static func write(_ blocks: [Block], image: (String) -> String? = { isSafe($0) ? $0 : nil }) -> String {
         let (blocks, anchors) = blocks.writingOutContents()
         return write(blocks, anchors, image)
@@ -61,6 +61,8 @@ public enum HTML {
             case .divider: result += "<hr>"
             case .image: result += figure(block, source: block.source.flatMap(image), inline: inline)
             case .table: result += table(BlockTable(block), inline: inline)
+            case .bookmark: result += "<p\(style)>\(inline(block.link(to: block.bookmark?.url?.absoluteString ?? "")))</p>"
+            case .file: result += "<p\(style)>\(inline(block.link(to: block.source.flatMap(image) ?? "")))</p>"
             case .columns:
                 result += "<div style=\"display:flex;gap:24px\">" + zip(block.parts, block.columnWidths).map { part, width in
                     "<div style=\"flex:\((width * 100).rounded() / 100) 1 0;min-width:0\">\(write(block.contents(of: part.id), anchors, image))</div>"
@@ -381,14 +383,14 @@ public enum HTML {
 
     // MARK: Pieces
 
-    private struct Tag {
+    struct Tag {
         var name: String
         var closes: Bool
         var closesItself: Bool
         var attributes: [String: String]
     }
 
-    private static func tag(_ text: Substring) -> (Tag, Substring)? {
+    static func tag(_ text: Substring) -> (Tag, Substring)? {
         var rest = text.dropFirst()
         let closes = rest.first == "/"
         if closes { rest = rest.dropFirst() }
@@ -441,7 +443,7 @@ public enum HTML {
         "ccedil": "ç", "uuml": "ü", "ouml": "ö", "auml": "ä", "ntilde": "ñ", "larr": "←", "rarr": "→", "zwnj": "\u{200C}", "shy": "\u{AD}",
     ]
 
-    private static func unescaped(_ text: String) -> String {
+    static func unescaped(_ text: String) -> String {
         guard text.contains("&") else { return text }
         var result = ""
         var rest = Substring(text)
