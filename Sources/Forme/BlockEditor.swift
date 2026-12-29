@@ -179,17 +179,19 @@ public final class BlockEditor {
 
     // MARK: Sections
 
-    public struct Heading: Identifiable, Hashable, Sendable {
-        public var id: UUID
-        /// 1 for the biggest.
-        public var level: Int
-        public var title: String
-    }
+    public typealias Heading = BlockHeading
 
     /// The headings, in order.
     public var headings: [Heading] {
         view.blocks.compactMap { block in block.kind.headingLevel.map { Heading(id: block.id, level: $0, title: block.text.plain) } }
     }
+
+    /// Whether there's a table of contents in the document. Put one in with `insert([Block(.contents)])`.
+    public var hasContents: Bool { format.outline.readers.contains { $0.kind == .contents } }
+
+    /// Whether the headings are listed beside the document when there's room, unless its own settings say. See
+    /// `DocumentSettings.floatingContents`.
+    @ObservationIgnored public var floatsContents = true { didSet { if floatsContents != oldValue { view.setNeedsLayout() } } }
 
     /// The headings whose sections are out of sight. A way of looking at the document and no part of it, so it isn't saved
     /// or undone. Keep it yourself if it should be there next time.

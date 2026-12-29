@@ -11,7 +11,7 @@ public enum Markdown {
         var numbers: [Int: Int] = [:]
         /// How far in the toggle is that what follows belongs to.
         var toggle: Int?
-        for block in blocks {
+        for block in blocks.writingOutContents().blocks {
             numbers = numbers.filter { $0.key < block.indent || ($0.key == block.indent && block.kind == .numbered) }
             if let previous { whole += previous.kind.isItem && block.kind.isItem ? "\n" : "\n\n" }
             let pad = block.kind.isItem ? String(repeating: "    ", count: block.indent) : ""

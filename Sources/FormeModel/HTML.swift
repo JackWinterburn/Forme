@@ -8,6 +8,7 @@ public enum HTML {
     // MARK: Writing
 
     public static func write(_ blocks: [Block]) -> String {
+        let (blocks, anchors) = blocks.writingOutContents()
         var result = ""
         var open: [String] = []
         /// The toggles being written: how far in they are, and the lists around them. What's in one is counted from there.
@@ -40,7 +41,9 @@ public enum HTML {
                 continue
             }
             while let tag = open.popLast() { result += "</\(tag)>" }
-            let text = inline(block.text), style = style(block)
+            let text = inline(block.text), style = style(block), start = result.endIndex
+            // Into the tag about to be written, whatever its level.
+            defer { if let anchor = anchors[block.id], let end = result[start...].firstIndex(of: ">") { result.insert(contentsOf: " id=\"\(escaped(anchor))\"", at: end) } }
             switch block.kind {
             case .heading1: result += "<h1\(style)>\(text)</h1>"
             case .heading2: result += "<h2\(style)>\(text)</h2>"
