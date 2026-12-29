@@ -107,7 +107,7 @@ extension BlockTextView {
     private func caret(offering offer: BookmarkOffer) -> CGRect? {
         guard selectedRange.length == 0, info(at: selectedRange.location).id == offer.block, let range = range(of: offer.block), block(offer.block)?.text == offer.words,
               selectedRange.location == NSMaxRange(range) - 1, let end = position(from: beginningOfDocument, offset: selectedRange.location) else { return nil }
-        return caretRect(for: end)
+        return spot(of: end)
     }
 
     // MARK: To and from a link

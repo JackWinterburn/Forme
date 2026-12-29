@@ -624,7 +624,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         layoutIfNeeded()
         measure()
         func caret(_ location: Int) -> CGRect? {
-            let rect = position(from: beginningOfDocument, offset: min(max(location, 0), string.length)).map(caretRect)
+            let rect = position(from: beginningOfDocument, offset: min(max(location, 0), string.length)).map(spot)
             return rect.flatMap { $0.minY.isFinite && $0.height.isFinite ? $0 : nil }
         }
         guard let end = caret(NSMaxRange(range)) else { return }
@@ -633,10 +633,13 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         show((whole.height < room - 40 ? whole : end).insetBy(dx: 0, dy: -12))
     }
 
-    /// A chosen picture has a frame round it, and a caret as tall as it is would only get in the way.
+    /// Where the caret goes, whether or not it's drawn.
+    func spot(of position: UITextPosition) -> CGRect { super.caretRect(for: position) }
+
+    /// What the system draws the caret by. A chosen picture has a frame round it, and a caret as tall as it is would only get in the way.
     override func caretRect(for position: UITextPosition) -> CGRect {
-        var rect = super.caretRect(for: position)
-        if string.length > 0, info(at: min(offset(from: beginningOfDocument, to: position), string.length - 1)).kind == .image { rect.size.width = 0 }
+        var rect = spot(of: position)
+        if string.length > 0, info(at: min(offset(from: beginningOfDocument, to: position), string.length - 1)).kind == .image { rect = CGRect(x: -1000, y: rect.minY, width: 0, height: 0) }
         return rect
     }
 
@@ -834,7 +837,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         _ = becomeFirstResponder()
         if next >= 0, next < string.length {
             selectedRange = NSRange(location: next, length: 0)
-            let line = caretRect(for: selectedTextRange?.start ?? beginningOfDocument)
+            let line = spot(of: selectedTextRange?.start ?? beginningOfDocument)
             if let x, let position = closestPosition(to: CGPoint(x: textContainerInset.left + x, y: line.midY)) {
                 let index = offset(from: beginningOfDocument, to: position)
                 if NSLocationInRange(index, paragraph(at: next)) { selectedRange = NSRange(location: index, length: 0) }
@@ -867,7 +870,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         default: nil
         }
         guard let words, range.length <= 1, selectedRange.length == 0, isFirstResponder || isAlone, picking == nil else { return hint.isHidden = true }
-        let caret = caretRect(for: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument)
+        let caret = spot(of: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument)
         guard caret.minY.isFinite, caret.height.isFinite else { return hint.isHidden = true }
         hint.isHidden = false
         hint.text = words

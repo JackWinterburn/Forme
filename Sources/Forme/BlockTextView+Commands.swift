@@ -502,7 +502,7 @@ extension BlockTextView {
         guard let host else { return }
         layoutIfNeeded()
         picking = (start, menu)
-        host.show(menu, beside: caretRect(for: selectedTextRange?.start ?? endOfDocument), in: self)
+        host.show(menu, beside: spot(of: selectedTextRange?.start ?? endOfDocument), in: self)
         setNeedsLayout()
     }
 
