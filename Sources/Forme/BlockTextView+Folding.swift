@@ -113,11 +113,12 @@ extension BlockTextView: NSTextContentStorageDelegate {
         return target
     }
 
-    func reveal(_ id: UUID) {
+    func reveal(_ id: UUID, flashing: Bool = false) {
         guard let range = range(of: id) else { return }
         if foldedAway.contains(id) { unfold(over: id) }
         selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         scroll(to: range, below: 12)
+        if flashing { flash(id) }
     }
 
     /// The first block to start on screen and how far down that is, unless the document is at its very beginning.

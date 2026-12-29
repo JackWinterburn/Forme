@@ -131,6 +131,9 @@ protocol BlockField: UIView {
     func insertLink(_ address: String, title: String)
     var styles: Set<TextStyle> { get }
     var isLink: Bool { get }
+    /// The colours all of the selected words have.
+    var color: BlockColor? { get }
+    var background: BlockColor? { get }
 }
 
 final class TableBlockView: UIView {
@@ -408,21 +411,40 @@ final class TableCell: UITextView, UITextViewDelegate, BlockField {
         return Set(TextStyle.all.filter { part.has($0, in: 0..<part.length) })
     }
 
+    var color: BlockColor? { shared(\.color) }
+    var background: BlockColor? { shared(\.background) }
+
+    private func shared(_ color: (Set<TextStyle>) -> BlockColor?) -> BlockColor? {
+        guard selectedRange.length > 0 else { return color(stylesAtCaret.styles) }
+        let all = Set(content.slice(selected).runs.map { color($0.styles) })
+        return all.count == 1 ? all.first ?? nil : nil
+    }
+
+    /// Changes the styles of the words selected, or of the next ones typed.
+    private func restyle(_ name: String, _ change: (inout Set<TextStyle>) -> Void) {
+        if selectedRange.length == 0 {
+            var styles = styles
+            change(&styles)
+            chosen = (selectedRange.location, styles)
+            updateTyping()
+            view?.updateState()
+        } else {
+            replace(selected, with: content.slice(selected).changing(0..<selectedRange.length) { change(&$0.styles) }, name: name, selecting: true)
+        }
+    }
+
     var isLink: Bool { selectedRange.length > 0 && content.slice(selected).runs.allSatisfy { $0.link != nil } }
 
     func run(_ command: BlockCommand) -> Bool {
         switch command {
         case .style(let style):
             let isOn = styles.contains(style)
-            if selectedRange.length == 0 {
-                chosen = (selectedRange.location, isOn ? styles.subtracting([style]) : styles.union([style]))
-                updateTyping()
-                view?.updateState()
-            } else {
-                replace(selected, with: content.slice(selected).changing(0..<selectedRange.length) { run in
-                    if isOn { run.styles.remove(style) } else { run.styles.insert(style) }
-                }, name: command.title, selecting: true)
-            }
+            restyle(command.title) { if isOn { $0.remove(style) } else { $0.put(style) } }
+        case .color(let choice):
+            ColorChoice.lastUsed = choice
+            let isOn = (choice.isBackground ? background : color) == choice.color
+            restyle("Colour") { $0.put(isOn ? choice.cleared : choice) }
+        case .lastColor: return run(.color(ColorChoice.lastUsed ?? .usualFirst))
         case .link:
             var range = selected
             if range.isEmpty, range.lowerBound < textStorage.length, textStorage.attribute(.target, at: range.lowerBound, effectiveRange: nil) != nil {

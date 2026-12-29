@@ -94,9 +94,10 @@ struct BlockText {
 
     private func stylise(_ text: NSMutableAttributedString, _ range: NSRange) {
         guard let info = text.attribute(.block, at: NSMaxRange(range) - 1, effectiveRange: nil) as? BlockInfo else { return }
-        text.addAttributes([.block: info, .paragraphStyle: theme.paragraphStyle(info.kind, indent: info.indent)], range: range)
+        text.addAttributes([.block: info, .paragraphStyle: theme.paragraphStyle(info)], range: range)
         // The number is drawn from the first character, which may only just have been typed.
         if let number = text.attribute(.number, at: NSMaxRange(range) - 1, effectiveRange: nil) { text.addAttribute(.number, value: number, range: range) }
+        if let joins = text.attribute(.joins, at: NSMaxRange(range) - 1, effectiveRange: nil) { text.addAttribute(.joins, value: joins, range: range) }
         // The end of a block belongs to no style, or the next one would start in it.
         text.removeAttribute(.styles, range: NSRange(location: NSMaxRange(range) - 1, length: 1))
         text.removeAttribute(.target, range: NSRange(location: NSMaxRange(range) - 1, length: 1))
@@ -104,29 +105,29 @@ struct BlockText {
         text.enumerateAttributes(in: range) { attributes, run, _ in
             let styles = attributes[.styles] as? Set<TextStyle> ?? []
             let link = attributes[.target] != nil
-            var look = Self.look(info.kind, styles, link: link, isDone: isDone, theme)
+            var look = Self.look(info.kind, styles, link: link, isDone: isDone, color: info.color, theme)
             for key in [NSAttributedString.Key.backgroundColor, .underlineStyle, .strikethroughStyle] where look[key] == nil { text.removeAttribute(key, range: run) }
             if attributes[.attachment] != nil { look[.font] = nil }
             text.addAttributes(look, range: run)
         }
     }
 
-    static func look(_ kind: BlockKind, _ styles: Set<TextStyle>, link: Bool, isDone: Bool = false, _ theme: BlockTheme) -> [NSAttributedString.Key: Any] {
-        var look: [NSAttributedString.Key: Any] = [
-            .font: theme.font(kind, styles),
-            .foregroundColor: link ? theme.accent : isDone || kind == .quote ? theme.quiet : theme.text,
-        ]
-        if styles.contains(.highlight) { look[.backgroundColor] = theme.highlight } else if styles.contains(.code), kind != .code { look[.backgroundColor] = theme.fill }
+    static func look(_ kind: BlockKind, _ styles: Set<TextStyle>, link: Bool, isDone: Bool = false, color: BlockColor? = nil, _ theme: BlockTheme) -> [NSAttributedString.Key: Any] {
+        // The words' own colour first, then a link's, then the block's. A to-do that's done is greyed out all the same.
+        let usual = link ? theme.accent : isDone ? theme.quiet : color.map(theme.color) ?? (kind == .quote ? theme.quiet : theme.text)
+        var look: [NSAttributedString.Key: Any] = [.font: theme.font(kind, styles), .foregroundColor: styles.color.map(theme.color) ?? usual]
+        if let color = styles.background { look[.backgroundColor] = theme.background(color) as UIColor } else if styles.contains(.highlight) { look[.backgroundColor] = theme.highlight } else if styles.contains(.code), kind != .code { look[.backgroundColor] = theme.fill }
         if styles.contains(.underline) || link { look[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if styles.contains(.strikethrough) || isDone { look[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         return look
     }
 
-    /// Counts numbered lists afresh, touching only the items whose number is wrong.
+    /// Counts numbered lists afresh, and joins up what's drawn behind blocks, touching only those that are wrong.
     static func renumber(_ text: NSMutableAttributedString) {
         for (range, number) in misnumbered(text) {
             if let number { text.addAttribute(.number, value: number, range: range) } else { text.removeAttribute(.number, range: range) }
         }
+        rejoin(text)
     }
 
     /// The blocks whose number is wrong, with what it should be.
