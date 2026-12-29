@@ -56,7 +56,7 @@ The buttons to add them show only in an empty document or with the pointer above
 
 A button's label is its block's `text`. What it adds is in its `props["blocks"]`, whole blocks without versions, and it's merged as one: a template is changed rarely and all at once, and blocks of its own in the document would have to be hidden everywhere else. Pressing it adds `renewed` copies, with new ids and the same files, exactly as **Duplicate** does. A template button in a template is only copied, so nothing can run away.
 
-`Block.sources` gives a block's files with those of its template. Use it, and not `source`, for anything about files. `Block.texts` has a template's words, so search finds them, but they aren't in the word count.
+`Block.sources` gives a block's files with those of its template. Use it, and not `source`, for anything about files. `Block.files` has a video's picture as well, which a block can do without, so a clean-up must count that too. `Block.texts` has a template's words, so search finds them, but they aren't in the word count.
 
 `TemplateDraft` is a button being changed, with a `BlockEditor` of its own. Nothing changes in the document until it's saved, as one step. The app's own blocks are only pictures there, because what they keep outside the document is there for one editor.
 
@@ -159,6 +159,16 @@ To make another kind:
 - **Size** is `scale`, the share of the column the image takes up. Without it, an image is its own size or as much of it as fits.
 - **The caption** is `caption`, apart from the block's `text`, which describes the image to people who can't see it. That's what Markdown's `![…]` is for, and what documents already have there was never meant to be on the page. In Markdown the caption is the image's title, so it comes back as a caption.
 - **Dragging** the side of an image or a column changes the block all the while, with `LiveChange`, and leaves one step to undo.
+
+## Bookmarks and files
+
+- **A bookmark** (`bookmark`) keeps its address in `url`, and what the page said in `title`, `description`, `site` and `source`, a picture. Those are read from the block and never fetched to show it. Fetching isn't an edit, so undoing a new bookmark is one step. `BlockMedia` remembers what was found, in case it's redone. Refreshing is an edit.
+- **A file** (`file`) has its name, size and so on in the block, worked out once when it's added, so a device without the file can still say what it is and leave the right room. `inline` shows its pages or player. `poster` is a second file, with a picture from a video. `Block.files` lists every file that goes with a block.
+- **Addresses** only open if they're `http` or `https`, whatever a pasted block says.
+- **Playing.** No player is made until someone presses play. One plays at a time, and it stops when its view leaves the window, which is also what happens when its block is deleted.
+- **The clipboard** has to be in memory, so files over 10 MB go on it as a place to copy from.
+
+`BlockEmbed.address` makes the whole of an embed a link in a PDF. An embed's view that is `EmbedOptions` adds its own items to the menu beside the block.
 
 ## Folding
 

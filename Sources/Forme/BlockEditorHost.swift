@@ -243,7 +243,7 @@ final class BlockEditorHost: UIView {
         let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
         var children: [UIMenuElement] = isText ? [kinds] : []
         children.append(text.colorMenu())
-        children += callout + fold + own + text.appActions(whole)
+        children += callout + fold + text.linkOptions(handled) + own + text.appActions(whole)
         children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
         children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }
         children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))
