@@ -90,6 +90,38 @@ struct MergeTests {
         #expect(merged(mac, pad).blocks.count == 1)
     }
 
+    /// Two devices drew on the same drawing. The app merges its file, and what's kept beside that is put together here.
+    @Test func thingsWithIdsInOneFileAreAllKept() throws {
+        func thing(_ id: String) -> JSONValue { .object(["id": .string(id)]) }
+        let first = Block(BlockKind("drawing"), props: ["source": .string("a.ink"), "shapes": .array([thing("one")])])
+        var a = BlockDocument(), b: BlockDocument
+        a.update(to: [first], by: "a")
+        b = a
+        var mine = first, theirs = first
+        mine.props["shapes"] = .array([thing("one"), thing("two")])
+        theirs.props["shapes"] = .array([thing("one"), thing("three")])
+        theirs.props["files"] = .array([.string("photo.png")])
+        a.update(to: [mine], by: "a")
+        b.update(to: [theirs], by: "b")
+        let merged = BlockDocument.merge(a, b)
+        #expect(merged == BlockDocument.merge(b, a) && merged.blocks.count == 1)
+        let ids = Set(try #require(merged.blocks[0].props["shapes"]?.array).compactMap { $0.object?["id"]?.string })
+        #expect(ids == ["one", "two", "three"] && merged.blocks[0].files == ["a.ink", "photo.png"])
+    }
+
+    @Test func aDatabaseShownTwoWaysIsStillInTheDocumentOnce() {
+        let first = Block(.database, props: ["database": .string(UUID().uuidString)])
+        var a = BlockDocument(), b: BlockDocument, mine = first, theirs = first
+        a.update(to: [first], by: "a")
+        b = a
+        mine.props["view"] = .object(["layout": .string("board")])
+        theirs.props["view"] = .object(["layout": .string("list")])
+        a.update(to: [mine], by: "a")
+        b.update(to: [theirs], by: "b")
+        let merged = BlockDocument.merge(a, b)
+        #expect(merged == BlockDocument.merge(b, a) && merged.blocks.count == 1)
+    }
+
     @Test func deletedBlocksStayDeletedUnlessChangedElsewhere() {
         let base = start("one", "two", "three")
         let deleted = change(base, by: "mac") { $0.removeFirst(2) }

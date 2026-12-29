@@ -70,6 +70,9 @@ struct FindTests {
         #expect(inside.allSatisfy { mark(typist, $0) == nil })
     }
 
+    /// The system searches in its own time, which is longer on a busy machine.
+    private func wait(_ condition: () -> Bool) async throws { for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(50)) } }
+
     @Test func theFindBarUsesIt() async throws {
         let (typist, _) = open(), left = try #require(typist.view.partTexts.first), find = try #require(typist.view.findInteraction)
         _ = left.becomeFirstResponder()
@@ -79,28 +82,28 @@ struct FindTests {
         for _ in 0..<40 where find.activeFindSession == nil { try await Task.sleep(for: .milliseconds(50)) }
         let session = try #require(find.activeFindSession as? UITextSearchingFindSession)
         session.performSearch(query: "tree", options: nil)
-        try await Task.sleep(for: .milliseconds(200))
+        try await wait { session.resultCount == 1 }
         session.highlightNextResult(in: .forward)
         #expect(session.resultCount == 1 && session.supportsReplacement)
         // An edit makes it look again.
         typist.editor.change(typist.view.blocks[0].id) { $0.text = "a tree too" }
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait { session.resultCount == 2 }
         #expect(session.resultCount == 2)
         // Replacing goes on to the next.
         typist.editor.change(typist.view.blocks[0].id) { $0.text = "tree tree" }
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait { session.resultCount == 3 }
         #expect(session.resultCount == 3)
         while typist.view.search.current?.range.location != 0 { session.highlightNextResult(in: .forward) }
         session.performSingleReplacement(query: "tree", replacementString: "a tree", options: nil)
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait { words(typist)[0] == "a tree tree" && session.resultCount == 3 }
         #expect(words(typist)[0] == "a tree tree")
         session.highlightNextResult(in: .forward)
         #expect(typist.view.search.current?.range.location == 7, "not the one it just wrote")
         session.replaceAll(searchQuery: "tree", replacementString: "bush", options: nil)
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait { words(typist).first == "a bush bush" && session.resultCount == 0 }
         #expect(words(typist).first == "a bush bush" && words(typist).contains("a pear bush") && session.resultCount == 0)
         typist.editor.run(.undo)
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait { words(typist).first == "a tree tree" && session.resultCount == 3 }
         #expect(words(typist).first == "a tree tree" && session.resultCount == 3)
         session.highlightNextResult(in: .backward)
         find.dismissFindNavigator()
@@ -214,6 +217,8 @@ struct FindTests {
             typist.window.makeKeyAndVisible()
             layOut(typist)
         }
+        // The colours looked for are those on white.
+        typist.window.overrideUserInterfaceStyle = .light
         let search = typist.view.search, matches = search.matches("pear", .caseInsensitive, .contains)
         #expect(matches.count == (inCode ? 4 : 6))
         for match in inCode ? matches : Array(matches.prefix(2)) {

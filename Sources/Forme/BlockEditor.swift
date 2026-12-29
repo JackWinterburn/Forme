@@ -238,6 +238,19 @@ public final class BlockEditor {
         if undoable { view.change(id, name: name, joining: joining, change) } else { view.history.pause { view.change(id, name: nil, joining: nil, change) } }
     }
 
+    /// Measures blocks again, for an embed whose height depends on something outside the document. Nothing in the document changes.
+    public func remeasure(_ ids: Set<UUID>) { view.remeasure(ids) }
+
+    /// A view of the app's between the icon and the words, which goes with the page as it scrolls. `height` is asked for a width.
+    /// Set it again, or call `headerViewChanged`, when that would be different.
+    @ObservationIgnored public var headerView: (view: UIView, height: @MainActor (CGFloat) -> CGFloat)? {
+        didSet {
+            if oldValue?.view !== headerView?.view { oldValue?.view.removeFromSuperview() }
+            headerViewChanged()
+        }
+    }
+    public func headerViewChanged() { view.headerChanged() }
+
     /// The document's history. Return it from the `undoManager` of an embed's view, so the system's undo works there too.
     public var undoManager: UndoManager { view.history }
 

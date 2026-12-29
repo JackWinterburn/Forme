@@ -387,7 +387,15 @@ extension BlockTextView {
 
     // MARK: Keyboard
 
+    /// Someone's typing in a view of the app's, such as a field in one of its blocks. The keys are its own then.
+    private var isTypingInApps: Bool {
+        guard !isFirstResponder else { return false }
+        func hasFocus(_ view: UIView) -> Bool { view.isFirstResponder || view.subviews.contains(where: hasFocus) }
+        return editor?.headerView.map { hasFocus($0.view) } == true || embedViews.values.contains { BlockText.builtIn[$0.block.kind] == nil && hasFocus($0.view) }
+    }
+
     override var keyCommands: [UIKeyCommand]? {
+        if isTypingInApps { return nil }
         func key(_ input: String, _ modifiers: UIKeyModifierFlags = [], _ action: Selector) -> UIKeyCommand {
             let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: action)
             command.wantsPriorityOverSystemBehavior = true
