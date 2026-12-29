@@ -49,7 +49,7 @@ extension BlockTextView {
 }
 
 /// Keeps a popover a popover on a phone, where it would be a sheet.
-private final class PopoverKeeper: NSObject, UIPopoverPresentationControllerDelegate {
+final class PopoverKeeper: NSObject, UIPopoverPresentationControllerDelegate {
     static let shared = PopoverKeeper()
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
 }

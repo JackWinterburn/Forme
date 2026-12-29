@@ -6,8 +6,12 @@ import UIKit
 extension BlockTextView {
     /// False when the change has been made here instead.
     func shouldType(_ text: String, in range: NSRange) -> Bool {
-        if slash != nil, text == "\n" || text == "\t" {
-            slash?.menu.pick()
+        if isPicking, text == "\n" || text == "\t" {
+            picking?.menu.pick()
+            return false
+        }
+        if text == ":", let menu = picking?.menu as? EmojiMenu, menu.isNamed {
+            menu.pickNamed()
             return false
         }
         let paragraph = paragraph(at: range.location), info = info(at: range.location)
@@ -30,7 +34,9 @@ extension BlockTextView {
             if text == "-" || text == "`", finishLine(text, range.location, paragraph) { return false }
             if insertTyped(text, range.location, paragraph) { return false }
             if text.count == 1, closeMarkdown(text, range.location, paragraph) { return false }
-            if text == "/", range.location == paragraph.location || isSpace(range.location - 1) { slashTyped = range.location }
+            // An address has a letter before its @, and a time or a sentence something before its colon.
+            let before = range.location > paragraph.location ? string.substring(with: NSRange(location: range.location - 1, length: 1)) : " "
+            if ["/", "@", ":"].contains(text), isSpace(range.location - 1) || before == " " || (text != "/" && "([{\"“‘'".contains(before)) { triggerTyped = (range.location, text) }
         }
         return true
     }
@@ -60,6 +66,8 @@ extension BlockTextView {
 
     /// Deletes a range that takes in the end of a block, and joins what is left on either side.
     func join(_ range: NSRange, inserting new: RichText) {
+        // The end of a folded toggle's words is the end of all that's in it, unless only its start is being joined to what's above.
+        let range = range.length > 1 && string.substring(with: range).contains("\n") ? takingFolded(range) : range
         let whole = paragraphs(touching: NSRange(location: range.location, length: range.length + 1))
         let start = range.location - whole.location, tail = NSMaxRange(range) - paragraph(at: NSMaxRange(range)).location
         edit(whole) { blocks in
@@ -97,6 +105,15 @@ extension BlockTextView {
     override func deleteBackward() {
         let range = editable(selectedRange), paragraph = paragraph(at: range.location)
         let info = info(at: range.location)
+        if range.length == 0, markedTextRange == nil, let date = date(endingAt: range.location) {
+            // Part of a date isn't one, so it goes as a whole.
+            let offset = date.location - paragraph.location
+            return edit(date) { blocks in
+                blocks[0].text = blocks[0].text.replacing(offset..<(offset + date.length), with: RichText())
+                return Selection(blocks[0].id, offset)
+            }
+        }
+        loosenDates(cutBy: range)
         if range.length > 0 {
             if string.substring(with: range).contains("\n") { return join(range, inserting: RichText()) }
             return info.kind.isText ? super.deleteBackward() : removeEmbed(range)
@@ -124,6 +141,7 @@ extension BlockTextView {
     private func returnPressed(_ range: NSRange) {
         if range.length > 0 { join(range, inserting: RichText()) }
         let caret = editable(selectedRange).location, paragraph = paragraph(at: caret), offset = caret - paragraph.location
+        if nameLanguage(caret) || returnInToggle(caret) { return }
         edit(paragraph) { blocks in
             var block = blocks[0]
             guard block.kind.isText else {
@@ -211,10 +229,11 @@ extension BlockTextView {
         case "[]", "[ ]": kind = .todo
         case "[x]", "[X]": (kind, props) = (.todo, ["done": .bool(true)])
         case ">": kind = .quote
+        case ">>": kind = .toggle
         case _ where typed.wholeMatch(of: /\d{1,3}[.)]/) != nil: kind = .numbered
         default: return false
         }
-        guard kind != info.kind, info.kind == .paragraph || info.kind.isList else { return false }
+        guard kind != info.kind, info.kind == .paragraph || info.kind.isList || info.kind == .toggle else { return false }
         edit(paragraph) { blocks in
             blocks[0].kind = kind
             blocks[0].props = props.merging(blocks[0].colorProps) { $1 }
@@ -230,9 +249,10 @@ extension BlockTextView {
         guard caret == NSMaxRange(paragraph) - 1 else { return false }
         // The keyboard turns two dashes into one long one.
         if character == "-", ["--", "—", "–"].contains(typed) {
+            let least = leastIndent(at: caret)
             edit(paragraph) { blocks in
                 let next = Block(indent: blocks[0].indent)
-                blocks = [Block(id: blocks[0].id, .divider), next]
+                blocks = [Block(id: blocks[0].id, .divider, indent: least), next]
                 return Selection(next.id, 0)
             }
             return true
@@ -243,6 +263,7 @@ extension BlockTextView {
                 blocks[0].text = RichText()
                 return Selection(blocks[0].id, 0)
             }
+            fenced = self.info(at: selectedRange.location).id
             return true
         }
         return false

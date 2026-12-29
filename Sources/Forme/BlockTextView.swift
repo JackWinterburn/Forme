@@ -43,16 +43,21 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     private var laidOutWidth: CGFloat = 0
     private var lastHeight: CGFloat = 0
     private var topInset: CGFloat = 0
-    /// The slash menu, while it's open.
-    var slash: (start: Int, menu: SlashMenu)?
-    /// Where a slash is about to be typed that should open it.
-    var slashTyped: Int?
+    /// The menu that narrows with what's typed at the caret, while there is one.
+    var picking: (start: Int, menu: PickMenu)?
+    var slash: (start: Int, menu: SlashMenu)? { picking.flatMap { picking in (picking.menu as? SlashMenu).map { (picking.start, $0) } } }
+    /// Where a slash or the like is about to be typed that should open one.
+    var triggerTyped: (start: Int, trigger: String)?
     weak var host: BlockEditorHost?
     /// What has the caret instead of the text, such as a cell of a table.
     weak var field: (any BlockField)? { didSet { if let field { lastField = field } } }
     /// What last had it, for coming back to from a sheet or a menu.
     private(set) weak var lastField: (any BlockField)?
-    var folded: Set<UUID> = [] { didSet { if folded != oldValue, !isOpening { updateHidden() } } }
+    var folded: Set<UUID> = [] { didSet {
+        guard folded != oldValue else { return }
+        hollowsAreStale = true
+        if !isOpening { updateHidden() }
+    } }
     /// The blocks in folded sections.
     var foldedAway: Set<UUID> = []
     var isOpening = false
@@ -61,6 +66,15 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     private var folds: [UUID: UIButton] = [:]
     /// The buttons over callouts' icons.
     var icons: [UUID: UIButton] = [:]
+    /// The triangles beside toggles, and the hints under empty ones.
+    var toggles: [UUID: UIButton] = [:]
+    var hollows: [UUID: UIButton] = [:]
+    /// A change may have emptied a toggle, or put something in one.
+    var hollowsAreStale = true
+    var codeBars: [UUID: CodeBar] = [:]
+    let painter = CodePainter()
+    /// The code block just made with backticks, whose first line can still be the name of its language.
+    var fenced: UUID?
 
     init(_ editor: BlockEditor) {
         self.editor = editor
@@ -281,7 +295,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     }
 
     /// Changes the storage directly, telling the keyboard so its suggestions keep up.
-    private func rewrite(_ body: () -> Void) {
+    func rewrite(_ body: () -> Void) {
         inputDelegate?.textWillChange(self)
         isLoading = true
         textStorage.beginEditing()
@@ -334,7 +348,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         let link = attributes[.target] as? String
         // Typing inside a link carries it on. Typing after one doesn't.
         let goesOn = link != nil && textStorage.attribute(.target, at: range.location, effectiveRange: nil) as? String == link
-        return (attributes[.styles] as? Set<TextStyle> ?? [], goesOn ? link : nil)
+        return ((attributes[.styles] as? Set<TextStyle> ?? []).withoutDate, goesOn ? link : nil)
     }
 
     func choose(_ styles: Set<TextStyle>) {
@@ -359,6 +373,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// thinking the line never ended, and it goes on to correct words that aren't what it thinks they are.
     override func insertText(_ text: String) {
         var goesAhead = true
+        loosenDates(cutBy: editable(selectedRange))
         // Return over a selection deletes it first, and both are one step.
         if selectedRange.length > 0, text == "\n" {
             history.group { goesAhead = shouldType(text, in: editable(selectedRange)) }
@@ -440,6 +455,9 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
             textContainerInset = UIEdgeInsets(top: 20, left: left + spare, bottom: 28, right: right + spare)
         }
+        // The room code has above it for its buttons isn't given to the very first paragraph.
+        let top = 20 + (string.length > 0 && info(at: 0).kind == .code ? theme.codeHeader : 0)
+        if textContainerInset.top != top { textContainerInset.top = top }
     }
 
     /// Room for floating bars arrives after the text does. At the top, stay at the top.
@@ -537,6 +555,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             folds[id] = nil
         }
         removeIcons(except: callouts)
+        layoutToggles(visible)
+        layoutCode(visible)
         layoutHint()
         host?.layoutOverlay(visible)
     }
@@ -602,10 +622,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         case .heading1, .heading2, .heading3, .heading4: BlockCommand.turnInto(info.kind).title
         case .paragraph: isAlone ? "Write, or press / for blocks" : "Press / for blocks"
         case .todo: "To do"
-        case .quote, .callout, .code, .bullet, .numbered: nil
+        case .toggle: "Toggle"
+        case .code: fenced == info.id ? "Language or code" : nil
+        case .quote, .callout, .bullet, .numbered: nil
         default: nil
         }
-        guard let words, range.length <= 1, selectedRange.length == 0, isFirstResponder || isAlone, slash == nil else { return hint.isHidden = true }
+        guard let words, range.length <= 1, selectedRange.length == 0, isFirstResponder || isAlone, picking == nil else { return hint.isHidden = true }
         let caret = caretRect(for: position(from: beginningOfDocument, offset: range.location) ?? beginningOfDocument)
         guard caret.minY.isFinite, caret.height.isFinite else { return hint.isHidden = true }
         hint.isHidden = false
@@ -639,6 +661,7 @@ extension BlockTextView: NSTextLayoutManagerDelegate, NSTextStorageDelegate {
     func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
         let fragment = BlockFragment(textElement: element, range: element.elementRange)
         fragment.theme = theme
+        fragment.painter = painter
         fragment.isHidden = { [weak self] in self?.foldedAway.contains($0) == true }
         return fragment
     }
@@ -716,6 +739,7 @@ extension BlockTextView: UITextViewDelegate {
         let allowed = editable(selectedRange)
         if allowed != selectedRange, markedTextRange == nil { selectedRange = allowed }
         if selectedRange.length == 0 { showCaret() }
+        if let fenced, info(at: selectedRange.location).id != fenced { self.fenced = nil }
         history.moved(selectedRange)
         refresh()
         followSlash()
@@ -724,6 +748,8 @@ extension BlockTextView: UITextViewDelegate {
     /// Asked before every key, which `insertText` and `deleteBackward` then deal with, and before changes that don't go
     /// through either.
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Delete just after a date takes the whole of it, which `deleteBackward` sees to.
+        if !text.isEmpty || date(endingAt: selectedRange.location) == nil { loosenDates(cutBy: editable(range)) }
         guard text.count > 1, text.contains(where: \.isNewline) else { return true }
         selectedRange = editable(range)
         insert(plain: text)

@@ -19,6 +19,7 @@ public struct BlockRenderer {
     public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
         var theme = theme.applying(document.settings)
         theme.followsTextSize = false
+        theme.hasControls = false
         self.theme = theme
         self.image = image
         format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
@@ -43,11 +44,13 @@ public struct BlockRenderer {
 
     private final class FragmentSupplier: NSObject, NSTextLayoutManagerDelegate {
         let theme: BlockTheme
+        private let painter = CodePainter()
         init(theme: BlockTheme) { self.theme = theme }
 
         func textLayoutManager(_ manager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation, in element: NSTextElement) -> NSTextLayoutFragment {
             let fragment = BlockFragment(textElement: element, range: element.elementRange)
             fragment.theme = theme
+            fragment.painter = painter
             fragment.flattensSymbols = true
             return fragment
         }

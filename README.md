@@ -8,12 +8,14 @@ Built for [Saccade](https://github.com/JackWinterburn/Saccade). It has no depend
 
 ## What it does
 
-- **Blocks:** text, four sizes of heading, bulleted, numbered and to-do lists, quotes, callouts, code, tables, dividers and images
+- **Blocks:** text, four sizes of heading, bulleted, numbered, to-do and toggle lists, quotes, callouts, code, tables, dividers and images
 - **Styles:** bold, italic, underline, strikethrough, highlight, inline code, links, and nine colours for words or what's behind them, on a few words or whole blocks
 - **Page style:** a serif or monospaced font, smaller text and full width, for each document
 - **Adding blocks:** press `/`, or type Markdown such as `# `, `- `, `[] ` or `> `
+- **Code:** coloured for 18 languages, with a button to copy it
+- **Dates and emoji:** `@friday` or `@3 March`, and `:rocket`
 - **Moving blocks:** drag the handle beside a block, or use the keyboard. What is indented beneath a block goes with it.
-- **Folding:** a heading can hide everything beneath it
+- **Folding:** a heading or a toggle can hide everything beneath it
 - **Contents:** a table of contents that keeps itself up to date, and the headings beside the document when there's room
 - **Copy and paste:** formatting survives from websites, Notion, Markdown and rich text
 - **Undo:** covers every change, a few words at a time
@@ -46,7 +48,7 @@ struct Page: View {
 
 **Images.** The app looks after the files. Set `onAddImage` to show a picker and `onImageData` to take in pasted pictures, then call `insertImage`. Set `image` to find a file from its name.
 
-**Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds the folded ones. It isn't part of the document; to remember it, save it when `onFold` is called.
+**Folding.** `editor.headings` lists the headings for an outline, and `editor.reveal(id)` goes to one. `editor.folded` holds what is folded, and `editor.foldable` everything that can be: the headings, and the toggles. It isn't part of the document; to remember it, save it when `onFold` is called.
 
 **Contents.** With room beside the words, the headings are listed at the edge of the window. Set `floatsContents` to false to leave them out, or the document's own setting `floatingContents` for one document. `insert([Block(.contents)])` puts a table of contents in the text.
 
@@ -82,7 +84,7 @@ To add your own kind of block, see [Design](docs/design.md#your-own-blocks).
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D | Duplicate |
 | ⌘↩ | Mark a to-do as done |
-| ⌥⌘T | Fold or unfold the section |
+| ⌥⌘T | Fold or unfold the section or toggle |
 | ⇧↩ | New line in the same block |
 | Tab, ↩ in a table | Next cell, next row. Both add a row at the end. |
 | Esc | Select the block |

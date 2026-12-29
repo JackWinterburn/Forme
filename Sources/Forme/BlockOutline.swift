@@ -57,6 +57,7 @@ public final class BlockOutline {
 extension BlockTextView {
     /// Most typing has nothing to do with the headings, and then they aren't read again.
     func replaced(_ location: Int, _ old: NSAttributedString, with new: NSAttributedString) {
+        if !hollowsAreStale, concernsToggles(old, new) { hollowsAreStale = true }
         guard !outlineIsStale else { return }
         if concernsOutline(old) || concernsOutline(new) { outlineIsStale = true } else { format.outline.shift(from: location + old.length, by: new.length - old.length) }
     }
