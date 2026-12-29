@@ -62,7 +62,7 @@ extension Block {
     }
 
     /// Everything written in the block, wherever it's kept.
-    public var texts: [RichText] { [text] + (table?.rows.flatMap(\.self) ?? []) }
+    public var texts: [RichText] { [text] + (table?.rows.flatMap(\.self) ?? []) + templateBlocks.flatMap(\.texts) }
 }
 
 extension RichText {
