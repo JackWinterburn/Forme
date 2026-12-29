@@ -26,6 +26,7 @@ extension Set<TextStyle> {
     public mutating func put(_ style: TextStyle) {
         if style.isColor { self = filter { !$0.isColor } }
         if style.isBackground || style == .highlight { self = filter { !$0.isBackground && $0 != .highlight } }
+        if style.isDate { self = withoutDate }
         insert(style)
     }
 

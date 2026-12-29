@@ -66,7 +66,7 @@ final class BlockEditorHost: UIView {
     private var handled: UUID?
     /// Room kept for bars and the top of the screen. The bottom's own is added here, as it goes when the keyboard comes up.
     var insets = UIEdgeInsets.zero { didSet { if insets != oldValue { inset() } } }
-    private weak var menu: SlashMenu?
+    private weak var menu: PickMenu?
     private var menuAnchor = CGRect.zero
     /// The text the menu was opened in.
     private weak var menuText: BlockTextView?
@@ -235,15 +235,24 @@ final class BlockEditorHost: UIView {
             }
         }
         let info = text.info(at: range.location), isText = info.kind.isText
-        let fold = text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
-            UIAction(title: text.folded.contains(handled) ? "Unfold section" : BlockCommand.fold.title, image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
+        let isToggle = info.kind == .toggle, isFolded = text.folded.contains(handled)
+        let fold = isToggle || text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
+            UIAction(title: (isFolded ? "Unfold " : "Fold ") + (isToggle ? "toggle" : "section"), image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
         ])] : []
         let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
         let own = (text.embedViews[handled]?.view as? EmbedOptions)?.options ?? []
         let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
+        let code: [UIMenuElement] = info.kind != .code ? [] : [text.languageMenu(handled, info.props["language"]?.string),
+                                              UIAction(title: "Copy code", image: UIImage(systemName: "doc.on.doc")) { [weak text] _ in text?.copyCode(handled) }]
+        let date = text.dateToChange(in: range).map { index in [UIAction(title: "Change date…", image: UIImage(systemName: "calendar")) { [weak text] _ in text?.chooseDate(at: index) }] } ?? []
         var children: [UIMenuElement] = isText ? [kinds] : []
         children.append(text.colorMenu())
-        children += callout + fold + text.linkOptions(handled) + own + text.appActions(whole)
+        children += callout
+        children += code
+        children += date
+        children += fold
+        children += text.linkOptions(handled)
+        children += own + text.appActions(whole)
         children.append(UIMenu(options: .displayInline, children: [action(.addBlock), action(.duplicate), action(.moveUp), action(.moveDown)]))
         children += columns(for: text, whole).map { UIMenu(options: .displayInline, children: [$0]) }
         children.append(UIMenu(options: .displayInline, children: [action(.delete, .destructive)]))
@@ -263,7 +272,7 @@ final class BlockEditorHost: UIView {
 
     // MARK: Slash menu
 
-    func show(_ menu: SlashMenu, beside caret: CGRect, in text: BlockTextView) {
+    func show(_ menu: PickMenu, beside caret: CGRect, in text: BlockTextView) {
         self.menu?.removeFromSuperview()
         self.menu = menu
         (menuAnchor, menuText) = (caret, text)
@@ -277,11 +286,11 @@ final class BlockEditorHost: UIView {
         let caret = (menuText ?? text).convert(menuAnchor, to: overlay)
         let top = text.contentInset.top + 8, bottom = bounds.height - text.contentInset.bottom - 8
         let below = bottom - caret.maxY - 6, above = caret.minY - 6 - top
-        let goesBelow = below >= min(CGFloat(menu.shown.count) * SlashMenu.rowHeight + 12, 220) || below >= above
+        let goesBelow = below >= min(CGFloat(menu.items.count) * PickMenu.rowHeight + 12, 220) || below >= above
         menu.tallest = min(max(goesBelow ? below : above, 90), 380)
         let height = menu.fittingHeight
-        let x = min(max(caret.minX - 12, 8), bounds.width - SlashMenu.width - 8)
-        menu.frame = CGRect(x: x, y: goesBelow ? caret.maxY + 6 : caret.minY - 6 - height, width: SlashMenu.width, height: height)
+        let x = min(max(caret.minX - 12, 8), bounds.width - PickMenu.width - 8)
+        menu.frame = CGRect(x: x, y: goesBelow ? caret.maxY + 6 : caret.minY - 6 - height, width: PickMenu.width, height: height)
     }
 }
 #endif

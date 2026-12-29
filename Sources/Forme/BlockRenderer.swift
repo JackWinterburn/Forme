@@ -22,6 +22,7 @@ public struct BlockRenderer {
     public init(_ document: BlockDocument, width: CGFloat, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], image: @escaping (String) -> URL?) {
         var theme = theme.applying(document.settings)
         theme.followsTextSize = false
+        theme.hasControls = false
         var format = BlockText(theme: theme, embeds: BlockText.builtIn.merging(embeds) { $1 })
         format.isPrinting = true
         self.init(BlockTree.nest(document.blocks), width: width, format: format, image: image, isPart: false, icon: document.settings.icon, cover: document.settings.cover)
