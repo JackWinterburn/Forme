@@ -23,7 +23,7 @@ public struct WordCount: Hashable, Sendable {
     }
 
     /// Everything written in some blocks, tables and descriptions of images included.
-    public init(_ blocks: [Block]) { self.init(blocks.flatMap(\.texts).map(\.plain)) }
+    public init(_ blocks: [Block]) { self.init(blocks.flatMap(\.written).map(\.plain)) }
 
     /// Roughly how long it takes to read, at an ordinary pace.
     public var minutes: Int { words == 0 ? 0 : max(Int((Double(words) / 230).rounded()), 1) }

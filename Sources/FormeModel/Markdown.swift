@@ -4,7 +4,7 @@ import Foundation
 public enum Markdown {
     // MARK: Writing
 
-    /// `image` gives the address to write for an image's source.
+    /// `image` gives the address to write for the source of an image or an attached file. A file without one is only named.
     public static func write(_ blocks: [Block], image: (String) -> String = { $0 }) -> String {
         var result = ""
         var previous: Block?
@@ -43,11 +43,20 @@ public enum Markdown {
             case .divider: result += "---"
             case .image: result += "![\(block.text.plain)](\(image(block.source ?? ""))\(title(block.caption)))"
             case .table: result += table(BlockTable(block))
+            case .bookmark:
+                let about = block.bookmark?.description ?? ""
+                result += inline(block.link(to: linkable(block.bookmark?.address ?? ""))) + (about.isEmpty ? "" : "\\\n" + escaped(about))
+            case .file: result += inline(block.link(to: linkable(image(block.source ?? ""))))
             default: result += startsLikeMarkup(text) ? "\\" + text.replacingOccurrences(of: "\n", with: "\\\n") : text.replacingOccurrences(of: "\n", with: "\\\n")
             }
             previous = block
         }
         return result
+    }
+
+    /// An address without what would end a link early.
+    private static func linkable(_ address: String) -> String {
+        [(" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E")].reduce(address) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 
     /// A caption goes where Markdown has an image's title, so it comes back as one.
