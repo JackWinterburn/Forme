@@ -5,7 +5,7 @@ import UIKit
 /// One cell of a table.
 final class TableCell: WordField {
     let row: Int, column: Int
-    private weak var table: TableBlockView?
+    private(set) weak var table: TableBlockView?
     /// Which end of the words selected moves with Shift and an arrow.
     private var movesStart = false
     private var lastRange = NSRange()
