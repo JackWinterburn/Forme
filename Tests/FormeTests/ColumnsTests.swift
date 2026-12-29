@@ -514,8 +514,9 @@ struct ColumnsTests {
         var steps = 0
         while typist.view.history.canUndo, steps < 400 { typist.view.history.undo(); steps += 1 }
         #expect(BlockTextView.same(typist.view.blocks, start), "\(log)")
-        while typist.view.history.canRedo, steps < 800, !BlockTextView.same(typist.view.blocks, end) { typist.view.history.redo(); steps += 1 }
-        #expect(BlockTextView.same(typist.view.blocks, end), "\(log)")
+        // As many as were undone. The edits may have ended on an undo, with a step beyond the end still to redo.
+        for _ in 0..<steps { typist.view.history.redo() }
+        #expect(BlockTextView.same(typist.view.blocks, end), "\(log.suffix(8))")
         check(typist)
     }
 

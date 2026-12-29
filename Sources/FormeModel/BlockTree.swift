@@ -257,6 +257,17 @@ public enum BlockTree {
         return result
     }
 
+    /// Takes blocks away, wherever they are. As with `move`, a part they leave empty goes too.
+    public static func remove(_ ids: Set<UUID>, from tree: [Block]) -> [Block] {
+        var result = tree.filter { !ids.contains($0.id) }, left: Set<UUID> = []
+        for index in result.indices where result[index].contents.contains(where: { ids.contains($0.id) }) {
+            left.insert(result[index].id)
+            result[index].contents.removeAll { ids.contains($0.id) }
+        }
+        for id in left { neaten(id, in: &result) }
+        return result.isEmpty ? [Block()] : result
+    }
+
     /// Takes away the parts of a container with nothing in them, and the container if too few are left or all are blank.
     private static func neaten(_ id: UUID, in tree: inout [Block]) {
         guard let index = tree.firstIndex(where: { $0.id == id }) else { return }

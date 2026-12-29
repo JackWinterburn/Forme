@@ -125,7 +125,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
     }
 
     func reveal(_ id: UUID, flashing: Bool = false) {
-        if !isPart, range(of: id) == nil, let outer = container(of: id) { return reveal(id, in: outer) }
+        if !isPart, range(of: id) == nil, let outer = container(of: id) { return reveal(id, in: outer, flashing) }
         guard let range = range(of: id) else { return }
         if foldedAway.contains(id) { unfold(over: id) }
         selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
@@ -162,7 +162,7 @@ extension BlockTextView: NSTextContentStorageDelegate {
         setNeedsLayout()
     }
 
-    private func reveal(_ id: UUID, in outer: UUID) {
+    private func reveal(_ id: UUID, in outer: UUID, _ flashing: Bool) {
         let wasWriting = editor?.text.isFirstResponder == true
         reveal(outer)
         layoutIfNeeded()
@@ -172,7 +172,8 @@ extension BlockTextView: NSTextContentStorageDelegate {
         text.selectedRange = NSRange(location: NSMaxRange(range) - 1, length: 0)
         layoutIfNeeded()
         guard let shown = text.visibleBlocks().first(where: { $0.info.id == id }) else { return }
-        scroll(to: convert(text.frame(of: shown.fragment), from: text).minY)
+        scroll(to: convert(text.frame(of: shown.fragment), from: text).minY - 12)
+        if flashing { text.flash(id) }
     }
 }
 #endif

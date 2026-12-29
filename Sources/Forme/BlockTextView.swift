@@ -274,7 +274,10 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         guard let cell else { return }
         // The cell being written in went with its table.
         layoutIfNeeded()
-        guard let table = embedViews[cell.table]?.view as? TableBlockView, table.focus(cell.row, cell.column) else { return }
+        if let outer = container(of: cell.table) { embedViews[outer]?.view.layoutIfNeeded() }
+        guard let holder = editor?.text(holding: cell.table) else { return }
+        holder.layoutIfNeeded()
+        guard let table = holder.embedViews[cell.table]?.view as? TableBlockView, table.focus(cell.row, cell.column) else { return }
         table.cells[cell.row][cell.column].selectedRange = cell.selected
     }
 
