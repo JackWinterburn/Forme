@@ -38,6 +38,8 @@ final class DocumentSearch: NSObject, UITextSearching {
     /// What was last looked for, to look for it again.
     private var last: (query: String, options: UITextSearchOptions)?
     private var again: Task<Void, Never>?
+    /// Texts with marks that have changed since they were drawn.
+    private var undrawn: Set<BlockTextView> = []
 
     init(_ root: BlockTextView) { self.root = root }
 
@@ -121,9 +123,22 @@ final class DocumentSearch: NSObject, UITextSearching {
         BlockText.eachBlock(in: text.textStorage) { info, _ in for (match, style) in marks[info.id] ?? [:] { mark(match, style, in: text) } }
     }
 
+    /// The text system keeps a changed mark but doesn't draw it until the text is laid out again. Once does for any number.
+    private func redraw(_ text: BlockTextView) {
+        if undrawn.isEmpty {
+            Task { [weak self] in
+                guard let self else { return }
+                for text in undrawn { text.textLayoutManager?.textViewportLayoutController.layoutViewport() }
+                undrawn = []
+            }
+        }
+        undrawn.insert(text)
+    }
+
     private func mark(_ match: Match, _ style: UITextSearchFoundTextStyle, in text: BlockTextView) {
         guard let manager = text.textLayoutManager, let range = text.range(of: match), let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: range.length), let words = NSTextRange(location: start, end: end) else { return }
+        redraw(text)
         manager.removeRenderingAttribute(.backgroundColor, for: words)
         manager.removeRenderingAttribute(.foregroundColor, for: words)
         guard style != .normal else { return }

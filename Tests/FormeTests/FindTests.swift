@@ -162,6 +162,37 @@ struct FindTests {
         typist.check()
     }
 
+    /// How much of the screen is pale yellow, and how much is bright.
+    private func yellow(_ typist: Typist) throws -> (pale: Int, bright: Int) {
+        let host = try #require(typist.view.host), format = UIGraphicsImageRendererFormat(), width = 834, height = 400
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { host.layer.render(in: $0.cgContext) }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4), found = (pale: 0, bright: 0)
+        let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try #require(context).draw(#require(image.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        for at in stride(from: 0, to: pixels.count, by: 4) where pixels[at] > 240 && pixels[at + 1] > 180 {
+            if pixels[at + 2] < 80 { found.bright += 1 } else if pixels[at + 2] < 200 { found.pale += 1 }
+        }
+        return found
+    }
+
+    @Test func marksAreDrawnAsTheyChange() async throws {
+        let (typist, _) = open(), search = typist.view.search, matches = search.matches("pear", .caseInsensitive, .contains)
+        for match in matches.prefix(2) {
+            func draw(_ style: UITextSearchFoundTextStyle) async throws -> (pale: Int, bright: Int) {
+                search.decorate(foundTextRange: match, document: nil, usingStyle: style)
+                try await Task.sleep(for: .milliseconds(100))
+                return try yellow(typist)
+            }
+            let found = try await draw(.found), at = try await draw(.highlighted), left = try await draw(.found), gone = try await draw(.normal)
+            #expect(found.pale > 200 && found.bright == 0)
+            #expect(at.bright > 200, "the one the find bar is at stands out")
+            #expect(left.pale > 200 && left.bright == 0)
+            #expect(gone.pale == 0 && gone.bright == 0)
+        }
+    }
+
     @Test func wholeWordsAndCapitals() {
         func found(_ query: String, _ words: String, _ method: UITextSearchOptions.WordMatchMethod, _ options: NSString.CompareOptions = .caseInsensitive) -> [Int] {
             DocumentSearch.ranges(of: query, in: words, options, method).map(\.location)
