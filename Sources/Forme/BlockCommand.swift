@@ -33,6 +33,10 @@ public enum BlockCommand: Hashable, Sendable {
     case tabs
     /// Changes the tabs with the caret in them.
     case tab(TabCommand)
+    /// Adds a synced block with nothing in it, or makes one of the blocks at the selection.
+    case synced, sync
+    /// Changes the synced block with the caret in it.
+    case syncedBlock(SyncedCommand)
     /// Makes columns of the block and the one above it.
     case putBeside
     /// Changes the columns with the caret in them.
@@ -44,10 +48,10 @@ public enum BlockCommand: Hashable, Sendable {
     /// The kinds on offer, in order.
     public static let kinds: [BlockKind] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .todo, .bullet, .numbered, .quote, .callout, .code]
     /// Everything the slash menu offers.
-    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents)] + (2...4).map(columns) + [.tabs]
+    public static let insertable: [BlockCommand] = kinds.map(turnInto) + [.turnInto(.table), .addImage, .turnInto(.divider), .turnInto(.contents)] + (2...4).map(columns) + [.tabs, .synced]
 
     /// Containers don't go in one another, so these aren't offered there.
-    var makesContainer: Bool { if case .columns = self { true } else { self == .tabs } }
+    var makesContainer: Bool { if case .columns = self { true } else { self == .tabs || self == .synced } }
     /// What it offers besides, once enough has been typed to know that a colour is wanted.
     static let colors: [BlockCommand] = (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map(blockColor)
 
@@ -93,6 +97,9 @@ public enum BlockCommand: Hashable, Sendable {
         case .columns(let count): "\(count) columns"
         case .tabs: "Tabs"
         case .tab(let command): command.title
+        case .synced: "Synced block"
+        case .sync: "Turn into synced block"
+        case .syncedBlock(let command): command.title
         case .putBeside: "Put beside the block above"
         case .column(let command): command.title
         case .insert(let insert): insert.title
@@ -158,6 +165,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .columns: "rectangle.split.3x1"
         case .tabs: "rectangle.topthird.inset.filled"
         case .tab(let command): command.symbol
+        case .synced, .sync: SyncedCommand.symbol
+        case .syncedBlock(let command): command.symbol
         case .putBeside: "rectangle.righthalf.inset.filled"
         case .column(let command): command.symbol
         case .insert(let insert): insert.symbol
@@ -184,6 +193,7 @@ public enum BlockCommand: Hashable, Sendable {
         case .addImage: ["photo", "picture"]
         case .columns: ["columns", "side by side", "layout"]
         case .tabs: ["tabbed"]
+        case .synced: ["shared", "mirror"]
         case .insert(let insert): insert.aliases
         default: []
         }

@@ -199,7 +199,7 @@ struct ColourEditorTests {
         let blocks = typist.view.blocks
         typist.caret(0, 0)
         let menu = host.options(blocks[0].id, try #require(typist.view.range(of: blocks[0].id)), in: typist.view)
-        #expect(titles(menu) == [["Turn into"], ["Colour"], ["Icon and colour…"], ["Copy link to block"], ["Add a block", "Duplicate", "Move up", "Move down"], ["Delete"]])
+        #expect(titles(menu) == [["Turn into"], ["Colour"], ["Icon and colour…"], ["Copy link to block"], ["Add a block", "Duplicate", "Move up", "Move down"], ["Turn into synced block"], ["Delete"]])
         #expect(titles(host.options(blocks[2].id, try #require(typist.view.range(of: blocks[2].id)), in: typist.view)).first == ["Colour"])
         let actions = typist.view.appActions(typist.view.family(of: NSRange(location: 0, length: 0)))
         try #require(actions.first?.children.first as? UIAction).performWithSender(nil, target: nil)

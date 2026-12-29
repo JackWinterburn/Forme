@@ -304,10 +304,7 @@ extension BlockTextView {
             rearrange(command.title, selecting: .init(next.id, 0)) { BlockTree.remove(part: part, of: id, in: &$0) }
         case .moveOut: rearrange(command.title) { $0 = BlockTree.move(Set(blocks), to: .after(id), in: $0) }
         case .moveUp, .moveDown:
-            let inner = innerSelection, wasWriting = editor?.text.isFirstResponder == true
-            selectedRange = NSRange(location: range(of: id)?.location ?? 0, length: 0)
-            history.group(command.title) { self.run(command == .moveUp ? .moveUp : .moveDown) }
-            if let inner { place(inner, focus: wasWriting) }
+            moveContainer(id, up: command == .moveUp, name: command.title)
         case .takeApart: rearrange(command.title) { BlockTree.takeApart(id, in: &$0) }
         case .duplicate:
             rearrange(command.title) { blocks in if let place = blocks.firstIndex(where: { $0.id == id }) { blocks.insert(blocks[place].renewed(), at: place + 1) } }
@@ -316,6 +313,15 @@ extension BlockTextView {
             if editor?.text.isFirstResponder == true { _ = becomeFirstResponder() } else { takeFocus() }
             delete(id)
         }
+    }
+
+    /// Moves the whole of a container past a neighbour. The caret stays in it.
+    func moveContainer(_ id: UUID, up: Bool, name: String) {
+        guard let range = range(of: id), up ? range.location > 0 : NSMaxRange(range) < string.length else { return }
+        let inner = innerSelection, wasWriting = editor?.text.isFirstResponder == true
+        selectedRange = NSRange(location: range.location, length: 0)
+        history.group(name) { self.run(up ? .moveUp : .moveDown) }
+        if let inner { place(inner, focus: wasWriting) }
     }
 
     private func askForName(of part: String, in id: UUID) {

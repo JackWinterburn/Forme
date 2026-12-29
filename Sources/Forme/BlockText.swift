@@ -75,6 +75,7 @@ struct BlockText {
         .table: TableEmbed(),
         .columns: ColumnsEmbed(),
         .tabs: TabsEmbed(),
+        .synced: SyncedEmbed(),
         .contents: ContentsEmbed(),
     ]
 

@@ -35,6 +35,9 @@ extension BlockTextView {
         case .columns(let count): insertColumns(count)
         case .tabs: insertTabs()
         case .tab(let command): runTabs(command)
+        case .synced: insertSynced()
+        case .sync: sync(family(of: range))
+        case .syncedBlock(let command): runSynced(command)
         case .putBeside: putBeside(family(of: range))
         case .column(let command): runColumns(command)
         case .insert(let insert): if let editor { insert.action(editor) }
@@ -216,7 +219,9 @@ extension BlockTextView {
     private func put(_ new: [Block]) {
         let caret = editable(selectedRange).location, offset = caret - paragraph(at: caret).location
         let taken = Set(BlockTree.flatten(root.blocks).map(\.id))
-        var new = new.map { $0.renewed(where: taken.contains) }
+        // What's in a synced block goes by other ids than it would outside.
+        let synced = container?.block.syncedID != nil ? container?.block.id : nil
+        var new = new.map { block in (synced.map(block.crossing) ?? block).renewed(where: taken.contains) }
         let end = NSMaxRange(paragraph(at: caret)), next = end < string.length ? info(at: end) : nil
         edit(paragraph(at: caret)) { blocks in
             let here = blocks[0]

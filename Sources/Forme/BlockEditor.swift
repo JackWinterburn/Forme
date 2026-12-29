@@ -71,6 +71,10 @@ public final class BlockEditor {
     @ObservationIgnored private(set) var format: BlockText
     /// The document's own settings, such as its font. Change them with `set`.
     public private(set) var settings: DocumentSettings
+    /// The synced blocks it shows. Give several editors the same, and they're the same in all of them.
+    public let synced: SyncedBlocks
+    /// Your app's entries in a synced block's menu, such as the other documents it's in.
+    @ObservationIgnored public var syncedActions: (UUID) -> [UIAction] = { _ in [] }
     @ObservationIgnored private let device: String
     @ObservationIgnored private var saved: BlockDocument
     @ObservationIgnored private var isStale = false
@@ -86,8 +90,13 @@ public final class BlockEditor {
     /// - Parameters:
     ///   - device: A short name that is always the same on this device and never the same on another. Merging relies on it.
     ///   - embeds: Views for your own kinds of block.
-    public init(_ document: BlockDocument, device: String, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:]) {
+    ///   - synced: The synced blocks, for them to be the same in other documents too.
+    public init(_ document: BlockDocument, device: String, theme: BlockTheme = BlockTheme(), embeds: [BlockKind: BlockEmbed] = [:], synced: SyncedBlocks? = nil) {
         self.device = device
+        let synced = synced ?? SyncedBlocks(device: device)
+        var document = document
+        synced.settle(&document)
+        self.synced = synced
         baseTheme = theme
         saved = document
         settings = document.settings
@@ -99,6 +108,10 @@ public final class BlockEditor {
         }
         view = BlockTextView(self)
         view.load(document.blocks)
+        synced.watch(self) { [weak self] id in
+            guard let self, let blocks = synced.document(id)?.blocks else { return }
+            view.showSynced(id, blocks)
+        }
     }
 
     /// The document as it stands.
@@ -106,6 +119,7 @@ public final class BlockEditor {
         if isStale {
             isStale = false
             saved.update(to: view.blocks, by: device)
+            synced.settle(&saved, by: self)
         }
         return saved
     }
@@ -115,7 +129,8 @@ public final class BlockEditor {
     /// Brings in a copy changed elsewhere. What's been written here since is kept, and so is the caret's place.
     public func merge(_ other: BlockDocument) {
         let mine = document
-        let merged = BlockDocument.merge(mine, other)
+        var merged = BlockDocument.merge(mine, other)
+        synced.settle(&merged, by: self)
         guard merged != mine else { return }
         saved = merged
         if settings != merged.settings {
@@ -168,6 +183,15 @@ public final class BlockEditor {
 
     public func block(_ id: UUID) -> Block? { view.block(id) }
 
+    /// Which synced block a block is in, if it's in one.
+    public func syncedID(holding id: UUID) -> UUID? { view.container(of: id).flatMap(view.block)?.syncedID }
+
+    /// The block that had an id once, for a link to it. Making a synced block of it, or undoing that, gives it another.
+    public func current(_ id: UUID) -> UUID? {
+        if view.block(id) != nil { return id }
+        return view.syncedPlaces.lazy.map { (id.crossing($0.id), $0) }.first { inner, place in place.contents.contains { $0.id == inner } }?.0
+    }
+
     /// Takes blocks out of the document as one step, such as when they've been moved to another.
     public func remove(_ ids: Set<UUID>, name: String) { view.remove(ids, name: name) }
 
@@ -176,8 +200,13 @@ public final class BlockEditor {
 
     /// How many blocks have this source, such as the original of an image and its copies.
     public func count(ofSource source: String) -> Int {
-        var count = 0
-        view.eachBlock { if $0.props["source"]?.string == source { count += 1 } }
+        var count = 0, seen: Set<[UUID]> = []
+        BlockText.eachBlock(in: view.textStorage) { info, _ in
+            if info.props["source"]?.string == source { count += 1 }
+            let place = info.block(RichText()), synced = place.syncedID
+            // A synced block is the same one wherever it's shown.
+            for block in place.contents where block.source == source { if synced.map({ seen.insert([$0, block.id.crossing(place.id)]).inserted }) ?? true { count += 1 } }
+        }
         return count
     }
 
@@ -261,6 +290,9 @@ public final class BlockEditor {
         isStale = true
         onChange?()
     }
+
+    /// Someone else changed a synced block. It isn't a change to this document, though what's saved with it is out of date.
+    func showedSynced() { isStale = true }
 
     func imageURL(_ block: Block) -> URL? { block.source.flatMap(image) }
 }

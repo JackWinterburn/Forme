@@ -23,7 +23,8 @@ extension BlockTextView {
 
     func copy(blocks: [Block]) {
         guard !blocks.isEmpty else { return }
-        let list = BlockTree.flatten(blocks)
+        // As they'd be outside it, in case that's where they're going.
+        let blocks = container.flatMap { container in container.block.syncedID.map { _ in blocks.map { $0.shared(in: container.block.id) } } } ?? blocks, list = BlockTree.flatten(blocks)
         var item: [String: Any] = [UTType.html.identifier: HTML.write(blocks)]
         // Plain words for a single block, Markdown for more, which keeps lists and headings readable anywhere.
         item[UTType.utf8PlainText.identifier] = blocks.count == 1 && blocks[0].kind.isText ? blocks[0].text.plain : Markdown.write(blocks)

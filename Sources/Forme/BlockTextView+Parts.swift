@@ -72,7 +72,9 @@ extension BlockTextView {
                 blocks = Array(new[head..<(new.count - tail)])
                 return nil
             }
-            place(selection ?? before, focus: wasWriting)
+            // Going into a synced block or out of one gives a block another id.
+            func follow(_ place: Place) -> Place { Place(block: BlockTree.follow(place.block, from: old, to: new) ?? place.block, offset: place.offset) }
+            place(selection ?? Selection(follow(before.start), follow(before.end)), focus: wasWriting)
         }
         settle()
     }

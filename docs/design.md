@@ -113,7 +113,7 @@ Several cells are chosen with Shift and a click or an arrow, by dragging a point
 
 ## Blocks that hold blocks
 
-Columns and tabs are *containers*: blocks with named parts that each hold blocks.
+Columns, tabs and synced blocks are *containers*: blocks with named parts that each hold blocks.
 
 **In the document** the list stays flat. The container comes first, with its parts' ids in `props["parts"]`. The blocks in it follow as ordinary blocks, each with `props["in"]` saying which container and part it's in. So every block is merged by itself, and an app that doesn't know the kind shows a placeholder and then all the words. Merging can leave the list untidy: a block whose container is gone, or a part with nothing in it. `BlockTree.nest` puts that right, the same way on every device, and never drops a block.
 
@@ -144,6 +144,19 @@ To make another kind:
 - **An emptied tab stays**, unlike an emptied column (`keepsEmptyParts`), and so does a single tab. Taking tabs apart, or dropping them inside something else, leaves their names as headings.
 - **Which one is open** is in `BlockEditor.openTabs`. Like folding, it's a way of looking: not saved in the document, and not something to undo. The app keeps it if it likes, through `onOpenTab`.
 - **Going to a hidden block** opens its tab. `place` and `reveal` see to that, and so does undo, for the tab it changes something in. Commands act only on a text that's on show.
+
+### Synced blocks
+
+The same blocks in several places, in one document or in many. They have a small `BlockDocument` of their own, which is saved and merged like any other. `SyncedBlocks` holds those in use. It doesn't read files: the app gives it what's in them with `merge`, and saves what's in `unsaved`.
+
+- **Each place** is a container with the synced block's id in `props["synced"]` and a copy of the blocks. So an older app, a missing file, search and every export still have the words.
+- **The copies are replicas.** A block in a copy has the version it has in the synced block, so a copy can be merged with it. `settle` does that when a document is opened or merged, which is how an older app's changes get in, or a lost file comes back. A copy never says that something was deleted, as nothing can tell that from a copy that's out of date.
+- **Ids.** A block needs its own in every place. It's the synced block's id for it crossed (XOR) with the place's, so every device works out the same one, and crossing it again goes back. `BlockTree.move` and `takeApart` see to it at the edge, and `follow` keeps the caret with its words.
+- **Merging a document** leaves the copies out, then merges each place's by itself. A place that was deleted stays if something in it was changed since, by the same rule as any block.
+- **An edit** goes to the synced block, and from there to the other places in the document as part of the same step to undo. In another open document it just appears. That clears what could be undone there, as merging does. Undoing a deletion brings the place back with what it says now.
+- **Deleting the last place** leaves the synced block. Undo or another device may want it, and an app can't know that none does.
+- **An app that knows columns but not these** takes the blocks out when it saves. Nothing is lost, but the words are then in the document twice: in the synced block, and as ordinary blocks after it.
+- They don't go inside one another, or in columns or tabs. The blocks go in as ordinary ones.
 
 ## Images
 

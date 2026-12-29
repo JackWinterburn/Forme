@@ -303,6 +303,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         let selection = change(&blocks) ?? before
         blocks = fitting(blocks)
         if blocks.isEmpty, range.length == string.length { blocks = [Block()] }
+        let places = isPart ? [] : syncedPlaces
         chosen = nil
         history.group(name) {
             rewrite {
@@ -312,6 +313,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             select(selection)
             passDown(blocks)
             passUp()
+            shareSynced(since: places)
         }
         changed()
         showSelection()
@@ -332,21 +334,36 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         let selection = selection, selected = selectedRange
         let movesNumbers = block.kind != before.kind || block.indent != before.indent || block.background != before.background
         history.group(name, key: joining.map { "\(id) \($0)" }) {
-            var isSameLength = false
-            rewrite {
-                let new = format.attributed([block])
-                isSameLength = new.length == range.length
-                if !movesNumbers, let number = textStorage.attribute(.number, at: range.location, effectiveRange: nil) { new.addAttribute(.number, value: number, range: NSRange(location: 0, length: new.length)) }
-                if !movesNumbers, let joins = textStorage.attribute(.joins, at: range.location, effectiveRange: nil) { new.addAttribute(.joins, value: joins, range: NSRange(location: 0, length: new.length)) }
-                textStorage.replaceCharacters(in: range, with: new)
-                if movesNumbers { BlockText.renumber(textStorage) }
-            }
+            let places = block.kind == .synced ? syncedPlaces : []
+            let isSameLength = replace(range, with: block, movesNumbers: movesNumbers)
             // This can come with every movement of a pen, so nothing is looked for that hasn't moved.
             if !isSameLength { select(selection) } else if selectedRange != selected { selectedRange = selected }
             passDown([block])
             passUp()
+            if block.kind == .synced { shareSynced(since: places) }
         }
         changed()
+    }
+
+    /// Puts a block in the place of one that's there.
+    /// - Returns: Whether everything after it is still where it was.
+    @discardableResult
+    func replace(_ range: NSRange, with block: Block, movesNumbers: Bool = false) -> Bool {
+        let new = format.attributed([block]), isSameLength = new.length == range.length
+        rewrite {
+            if !movesNumbers, let number = textStorage.attribute(.number, at: range.location, effectiveRange: nil) { new.addAttribute(.number, value: number, range: NSRange(location: 0, length: new.length)) }
+            if !movesNumbers, let joins = textStorage.attribute(.joins, at: range.location, effectiveRange: nil) { new.addAttribute(.joins, value: joins, range: NSRange(location: 0, length: new.length)) }
+            textStorage.replaceCharacters(in: range, with: new)
+            if movesNumbers { BlockText.renumber(textStorage) }
+        }
+        return isSameLength
+    }
+
+    /// What's in a container was changed by something else than an edit here.
+    func contentsChanged() {
+        updateOutline()
+        refresh()
+        editor?.showedSynced()
     }
 
     /// Changes the storage directly, telling the keyboard so its suggestions keep up.
@@ -365,7 +382,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         editor?.text.closeSlash()
         closeSlash()
         chosen = nil
-        let tabs = tabs
+        let tabs = tabs, places = syncedPlaces
         rewrite {
             for (range, text) in changes {
                 textStorage.replaceCharacters(in: range, with: text)
@@ -375,6 +392,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         }
         selectedRange = editable(selection)
         for (_, text) in changes { passDown(BlockText.blocks(in: text)) }
+        // A synced block that comes back shows what it says now. Then the steps before and after are about other words.
+        if shareSynced(since: places) { history.removeAllActions() }
         changed()
         showChanged(since: tabs)
         guard field == nil else { return }
