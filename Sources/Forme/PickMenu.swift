@@ -107,12 +107,12 @@ class PickMenu: UIView {
 
     private final class Row: UIControl {
         var onHover: (() -> Void)?
-        var isChosen = false { didSet { backgroundColor = isChosen ? selected : .clear } }
-        private let selected: UIColor
+        var isChosen = false { didSet { backgroundColor = isChosen ? chosenFill : .clear } }
+        private let chosenFill: UIColor
         private let icon = UIImageView(), emoji = UILabel(), title = UILabel(), detail = UILabel()
 
         init(_ item: Item, _ theme: BlockTheme) {
-            selected = theme.selected
+            chosenFill = theme.selected
             super.init(frame: .zero)
             layer.cornerRadius = 10
             icon.image = item.image
