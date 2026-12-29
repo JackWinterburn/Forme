@@ -78,6 +78,8 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         set { root.ownFolded = newValue }
     }
     private var ownFolded: Set<UUID> = [] { didSet { if ownFolded != oldValue { foldedChanged(ownFolded.symmetricDifference(oldValue)) } } }
+    /// Something may be a different height, or be new.
+    var isUnmeasured = true
     /// The blocks in folded sections.
     var foldedAway: Set<UUID> = []
     var isOpening = false
@@ -106,12 +108,24 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     /// The code block just made with backticks, whose first line can still be the name of its language.
     var fenced: UUID?
 
+    /// A part's own text system, which nothing else holds on to.
+    private let partWords: NSTextContentStorage?
+
     init(_ editor: BlockEditor, in container: PartsView? = nil) {
         self.editor = editor
         self.container = container
         isPart = container != nil
         format = editor.format
-        super.init(frame: .zero, textContainer: nil)
+        // The main text's scrolls, which gives it all the room there is anyway.
+        let words = container == nil ? nil : NSTextContentStorage(), manager = NSTextLayoutManager()
+        if let words {
+            words.addTextLayoutManager(manager)
+            words.primaryTextLayoutManager = manager
+            manager.textContainer = EndlessContainer(size: .zero)
+            manager.textContainer?.widthTracksTextView = true
+        }
+        partWords = words
+        super.init(frame: .zero, textContainer: words == nil ? nil : manager.textContainer)
         delegate = self
         ownHistory.restore = { [weak self] changes, selection, inner in self?.restore(changes, selection, inner) }
         ownHistory.onReplace = { [weak self] in self?.replaced($0, $1, with: $2) }
@@ -169,6 +183,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     override var contentOffset: CGPoint {
         get { super.contentOffset }
         set { super.contentOffset = isPart ? .zero : newValue }
+    }
+
+    /// While the page is being changed the system thinks it's shorter, and would scroll it up to its end.
+    override var contentSize: CGSize {
+        get { super.contentSize }
+        set { super.contentSize = !isPart && isUnmeasured && super.contentSize.width == newValue.width ? super.contentSize : newValue }
     }
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
@@ -247,6 +267,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         BlockText.renumber(text)
         history.pause { textStorage.setAttributedString(text) }
         isLoading = false
+        isUnmeasured = true
         if !isPart { history.removeAllActions() }
         selectedRange = NSRange(location: 0, length: 0)
         updateHidden()
@@ -274,6 +295,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
             textStorage.endEditing()
         }
         isLoading = false
+        isUnmeasured = true
         select(selection)
         // Steps from before refer to positions that have moved. When only sizes changed, they haven't.
         if !keepsHistory, !isPart { history.removeAllActions() }
@@ -400,10 +422,12 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     func rewrite(_ body: () -> Void) {
         inputDelegate?.textWillChange(self)
         isLoading = true
+        isUnmeasured = true
         textStorage.beginEditing()
         body()
         textStorage.endEditing()
         isLoading = false
+        isUnmeasured = true
         inputDelegate?.textDidChange(self)
     }
 
@@ -568,6 +592,7 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
     override func layoutSubviews() {
         fitColumn()
         super.layoutSubviews()
+        measure()
         if !isPart { header.place() }
         layoutExtras()
         // The keyboard came up: keep the caret in sight.
@@ -575,10 +600,53 @@ final class BlockTextView: UITextView, UIScribbleInteractionDelegate {
         lastHeight = bounds.height
     }
 
+    /// Finds out how tall the page is. For what it hasn't laid out the text system goes by the number of letters, and an embed
+    /// has one letter however tall it is. It doesn't correct that guess either: a page can be cut off where it can't be
+    /// scrolled to, or jump while something is written near its end. Once it's been done, doing it again takes next to no time.
+    func measure() {
+        guard !isPart, bounds.width > 0, let manager = textLayoutManager else { return }
+        if isUnmeasured {
+            isUnmeasured = false
+            manager.ensureLayout(for: manager.documentRange)
+        }
+        // The system can go on using its guess after that, such as when the window's width has changed.
+        let height = (manager.usageBoundsForTextContainer.maxY + textContainerInset.top + textContainerInset.bottom).rounded(.up)
+        if abs(contentSize.height - height) > 1 { contentSize.height = height }
+    }
+
+    /// The system's own does nothing if the words are somewhere it hasn't been yet.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard !isPart else { return super.scrollRangeToVisible(range) }
+        guard bounds.height > 0 else { return }
+        layoutIfNeeded()
+        measure()
+        func caret(_ location: Int) -> CGRect? {
+            let rect = position(from: beginningOfDocument, offset: min(max(location, 0), string.length)).map(caretRect)
+            return rect.flatMap { $0.minY.isFinite && $0.height.isFinite ? $0 : nil }
+        }
+        guard let end = caret(NSMaxRange(range)) else { return }
+        // All of it if there's room, or else where it ends.
+        let whole = caret(range.location).map(end.union) ?? end, room = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
+        show((whole.height < room - 40 ? whole : end).insetBy(dx: 0, dy: -12))
+    }
+
+    /// Scrolls no further than it takes to see something. The system's way of doing it is ignored at times while writing.
+    func show(_ rect: CGRect) {
+        guard bounds.height > 0, rect.minY.isFinite, rect.height.isFinite else { return }
+        let top = -adjustedContentInset.top, lowest = max(contentSize.height + adjustedContentInset.bottom - bounds.height, top)
+        let first = contentOffset.y + adjustedContentInset.top, last = contentOffset.y + bounds.height - adjustedContentInset.bottom
+        var y = contentOffset.y
+        if rect.maxY > last { y += rect.maxY - last }
+        if rect.minY < first + y - contentOffset.y { y = rect.minY + top }
+        y = min(max(y, top), lowest)
+        if abs(y - contentOffset.y) > 0.5 { setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false) }
+    }
+
     /// Sets how wide the lines are.
     func fitColumn(afresh: Bool = false) {
         if afresh || bounds.width != laidOutWidth, bounds.width > 0, !isPart {
             laidOutWidth = bounds.width
+            isUnmeasured = true
             // Room on the left for the handle that moves a block.
             let left: CGFloat = bounds.width < 600 ? 34 : 56, right: CGFloat = bounds.width < 600 ? 20 : 56
             let spare = max(bounds.width - left - right - theme.columnWidth, 0) / 2
@@ -951,5 +1019,14 @@ extension BlockTextView: UITextViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { host?.scrolled() }
+}
+
+/// Always leaves room for the empty line the system adds after the last. In a text view that doesn't scroll it's only as tall as
+/// the view, and with no room that line becomes a copy of the last one with no width, where the caret is then put.
+private final class EndlessContainer: NSTextContainer {
+    override var size: CGSize {
+        get { super.size }
+        set { super.size = CGSize(width: newValue.width, height: 0) }
+    }
 }
 #endif

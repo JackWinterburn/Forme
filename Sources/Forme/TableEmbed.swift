@@ -479,7 +479,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
         superview.flatMap { $0 as? UIScrollView }?.scrollRectToVisible(frame, animated: false)
         guard let view = view?.root, let start = selectedTextRange?.end else { return }
         let caret = caretRect(for: start)
-        if caret.minY.isFinite { view.scrollRectToVisible(convert(caret.insetBy(dx: 0, dy: -12), to: view), animated: false) }
+        if caret.minY.isFinite { view.show(convert(caret.insetBy(dx: 0, dy: -12), to: view)) }
     }
 
     // MARK: Commands

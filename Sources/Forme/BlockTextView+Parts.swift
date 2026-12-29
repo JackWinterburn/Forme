@@ -41,6 +41,7 @@ extension BlockTextView {
         guard let range = range(of: id), let manager = textLayoutManager, let start = manager.location(manager.documentRange.location, offsetBy: range.location),
               let end = manager.location(start, offsetBy: range.length), let whole = NSTextRange(location: start, end: end) else { return }
         manager.invalidateLayout(for: whole)
+        isUnmeasured = true
         manager.textViewportLayoutController.layoutViewport()
         embedViews[id]?.view.setNeedsLayout()
         setNeedsLayout()
@@ -126,7 +127,7 @@ extension BlockTextView {
         root.layoutIfNeeded()
         let caret = caretRect(for: end)
         guard caret.minY.isFinite, caret.height.isFinite else { return }
-        root.scrollRectToVisible(convert(caret, to: root).insetBy(dx: 0, dy: -12), animated: false)
+        root.show(convert(caret, to: root).insetBy(dx: 0, dy: -12))
     }
 
     // MARK: Commands
