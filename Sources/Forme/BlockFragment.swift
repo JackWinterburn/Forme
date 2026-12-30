@@ -85,7 +85,8 @@ final class BlockFragment: NSTextLayoutFragment {
         case .code, .callout:
             (info.background.map { theme.background($0) } ?? (info.kind == .callout ? theme.callout : theme.fill)).setFill()
             UIBezierPath(roundedRect: panel(info).offsetBy(dx: point.x, dy: point.y), cornerRadius: theme.hasControls ? 12 : 10).fill()
-            if info.kind == .callout { drawIcon(info, at: point, size: font.pointSize) }
+            // The words start no further in when they're large, so the icon stops growing before it reaches them.
+            if info.kind == .callout { drawIcon(info, at: point, size: min(font.pointSize, BlockTheme.calloutIcon - 4)) }
         case .bullet:
             guard let rect = markerRect()?.offsetBy(dx: point.x, dy: point.y) else { return }
             let size = font.pointSize * 0.36
