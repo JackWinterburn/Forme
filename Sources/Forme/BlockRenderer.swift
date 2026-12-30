@@ -2,7 +2,7 @@
 import FormeModel
 import UIKit
 
-/// Draws a document into a PDF or a picture, with the same layout and drawing as the editor. Always dark words on white.
+/// Draws a document into a PDF or a picture, with the same layout and drawing as the editor. Dark words on white, unless the theme asks for the dark.
 @MainActor
 public struct BlockRenderer {
     public nonisolated static let a4 = CGSize(width: 595, height: 842)
@@ -104,7 +104,7 @@ public struct BlockRenderer {
         settings.scale = scale
         settings.opaque = true
         return UIGraphicsImageRenderer(size: size, format: settings).image { output in
-            UIColor.white.setFill()
+            (theme.isDark ? theme.background.resolvedColor(with: theme.traits) : .white).setFill()
             output.fill(CGRect(origin: .zero, size: size))
             let header = PrintedHeader(icon: icon, cover: cover, page: size.width, margin: margin)
             header.draw(in: output.cgContext, theme: theme, image: image)
@@ -117,7 +117,7 @@ public struct BlockRenderer {
         let width = manager.textContainer?.size.width ?? 0
         context.saveGState()
         context.clip(to: CGRect(x: -40, y: slice.lowerBound - (slice.lowerBound == 0 ? 20 : 0), width: width + 80, height: slice.upperBound - slice.lowerBound + (slice.lowerBound == 0 ? 20 : 0)))
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+        theme.traits.performAsCurrent {
             for (index, fragment) in fragments.enumerated() where pages.extent(index, extent(fragment)).overlaps(slice) {
                 var origin = fragment.layoutFragmentFrame.origin
                 origin.y += pages.shift(index)
@@ -330,6 +330,11 @@ public struct BlockRenderer {
     }
 }
 
+private extension BlockTheme {
+    /// What its colours are read against.
+    var traits: UITraitCollection { UITraitCollection(userInterfaceStyle: isDark ? .dark : .light) }
+}
+
 /// The icon and cover at the top of the first page.
 @MainActor
 struct PrintedHeader {
@@ -348,7 +353,7 @@ struct PrintedHeader {
 
     func draw(in context: CGContext, theme: BlockTheme, image: (String) -> URL?) {
         guard icon != nil || cover != nil else { return }
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+        theme.traits.performAsCurrent {
             UIGraphicsPushContext(context)
             cover?.draw(in: CGRect(x: 0, y: 0, width: page, height: bottom), context, theme: theme, image: image)
             if let icon { NSAttributedString(string: icon, attributes: [.font: UIFont.systemFont(ofSize: side * 0.82)]).draw(at: CGPoint(x: margin - 2, y: top)) }

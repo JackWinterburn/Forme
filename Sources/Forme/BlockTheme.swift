@@ -41,6 +41,8 @@ public struct BlockTheme {
     public var typeface = DocumentFont.standard
     /// Off when printing, so a PDF looks the same whoever makes it.
     public var followsTextSize = true
+    /// For a picture that's to look as a dark screen shows the document. Pages and PDFs leave it off.
+    public var isDark = false
     /// The widest a line gets, so long ones stay easy to read.
     public var columnWidth: CGFloat = 720
 
