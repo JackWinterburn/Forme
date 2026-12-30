@@ -191,13 +191,14 @@ final class CodeBar: UIView {
             button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 7, bottom: 2, trailing: 7)
             button.isPointerInteractionEnabled = true
         }
-        let font = theme.interfaceFont(12, style: .caption1)
+        // Asked for each time, or it keeps the size the words were when the bar was made.
         language.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { words in
             var words = words
-            words.font = font
+            words.font = theme.interfaceFont(12, style: .caption1)
             return words
         }
         language.configuration?.titleLineBreakMode = .byTruncatingTail
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (bar: CodeBar, _) in bar.language.setNeedsUpdateConfiguration() }
         language.showsMenuAsPrimaryAction = true
         language.accessibilityLabel = "Language"
         language.accessibilityIdentifier = "codeLanguage"
