@@ -142,7 +142,7 @@ struct TableLayout {
             }
         }
         context?.restoreGState()
-        UIColor.separator.setStroke()
+        theme.hairline.setStroke()
         border.lineWidth = 1
         border.stroke()
     }
@@ -346,7 +346,7 @@ class WordField: UITextView, UITextViewDelegate, BlockField {
         super.init(frame: .zero, textContainer: container)
         delegate = self
         backgroundColor = .clear
-        tintColor = editor?.theme.accent
+        tintColor = editor?.theme.caret
         isScrollEnabled = false
         textContainerInset = inset
         textDragInteraction?.isEnabled = false

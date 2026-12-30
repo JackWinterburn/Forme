@@ -41,7 +41,7 @@ struct CardLook {
 
     /// As a plain picture, because a tinted symbol comes out as a solid box in a PDF.
     func symbol(_ name: String, _ size: CGFloat, _ color: UIColor, centred rect: CGRect) {
-        guard let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size))?.withTintColor(color, renderingMode: .alwaysOriginal) else { return }
+        guard let image = theme.image(name, size: size)?.withTintColor(color, renderingMode: .alwaysOriginal) else { return }
         let settings = UIGraphicsImageRendererFormat()
         settings.scale = 6
         settings.opaque = false
@@ -50,7 +50,7 @@ struct CardLook {
     }
 
     func frame(_ rect: CGRect) {
-        UIColor.separator.setStroke()
+        theme.hairline.setStroke()
         let path = UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Self.corner)
         path.lineWidth = 1
         path.stroke()
@@ -101,7 +101,7 @@ class CardView: UIView, EmbedOptions {
     private(set) weak var editor: BlockEditor?
     private(set) var block: Block
     let face = CardFace()
-    let more = UIButton(type: .custom)
+    let more = ReachingButton(type: .custom)
 
     init(_ block: Block, _ editor: BlockEditor) {
         (self.block, self.editor) = (block, editor)
@@ -110,7 +110,7 @@ class CardView: UIView, EmbedOptions {
         clipsToBounds = true
         layer.borderWidth = 1
         face.addAction(UIAction { [weak self] _ in self?.open() }, for: .touchUpInside)
-        more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+        more.setImage(editor.theme.image("ellipsis", size: 17, UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
         more.tintColor = editor.theme.quiet
         more.accessibilityLabel = "Options"
         more.isPointerInteractionEnabled = true
@@ -128,7 +128,7 @@ class CardView: UIView, EmbedOptions {
     var look: CardLook { CardLook(theme) }
 
     private func matchAppearance() {
-        layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = theme.hairline.resolvedColor(with: traitCollection).cgColor
         face.setNeedsDisplay()
     }
 
@@ -158,6 +158,6 @@ class CardView: UIView, EmbedOptions {
     func open() {}
     var options: [UIMenuElement] { [] }
 
-    func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> UIAction { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in run() } }
+    func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> UIAction { UIAction(title: title, image: theme.image(symbol)) { _ in run() } }
 }
 #endif

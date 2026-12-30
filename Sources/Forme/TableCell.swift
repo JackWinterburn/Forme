@@ -114,8 +114,9 @@ final class TableCell: WordField {
 
     override var menu: [UIMenuElement] {
         guard let situation else { return [] }
-        let children = TableCommand.elements(TableCommand.menu(situation)) { [weak self] command in _ = self?.run(.table(command)) }
-        return [UIMenu(title: "Table", image: UIImage(systemName: "tablecells"), children: children)]
+        let theme = table?.theme ?? self.theme
+        let children = TableCommand.elements(TableCommand.menu(situation), theme) { [weak self] command in _ = self?.run(.table(command)) }
+        return [UIMenu(title: "Table", image: theme.image("tablecells"), children: children)]
     }
 
     // MARK: Keyboard

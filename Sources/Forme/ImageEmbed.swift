@@ -94,7 +94,7 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
     private(set) var block: Block
     let picture = PictureView()
     private let message = UILabel()
-    private let menuButton = UIButton(type: .custom)
+    private let menuButton = ReachingButton(type: .custom)
     let grips = [ImageGrip(isLeft: true), ImageGrip(isLeft: false)]
     private(set) var caption: CaptionField?
     private var shown: URL?
@@ -115,11 +115,11 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
         picture.layer.cornerRadius = 8
         picture.backgroundColor = .secondarySystemFill
         picture.owner = self
-        message.font = .preferredFont(forTextStyle: .footnote)
-        message.textColor = .secondaryLabel
+        message.font = editor.theme.interfaceFont(13, style: .footnote)
+        message.textColor = editor.theme.quiet
         message.textAlignment = .center
         message.numberOfLines = 2
-        menuButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+        menuButton.setImage(editor.theme.image("ellipsis", size: 17, UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
         // The same over any picture, light or dark.
         menuButton.tintColor = .white
         menuButton.backgroundColor = UIColor.black.withAlphaComponent(0.55)
@@ -323,30 +323,23 @@ final class ImageBlockView: UIView, EmbedOptions, UIContextMenuInteractionDelega
     }
 
     private func describe() {
-        let alert = UIAlertController(title: "Describe this image", message: "VoiceOver reads this to people who can’t see it.", preferredStyle: .alert), id = block.id
-        alert.addTextField { [block] field in
-            field.text = block.text.plain
-            field.placeholder = "Description"
-            field.autocapitalizationType = .sentences
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        let done = UIAlertAction(title: "Done", style: .default) { [weak self, weak alert] _ in
-            let words = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let id = block.id, field = BlockPrompt.Field("Description", text: block.text.plain)
+        let done = BlockPrompt.Button("Done", role: .main) { [weak self] typed in
+            let words = typed.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             self?.editor?.change(id, name: "Describe Image") { $0.text = RichText(words) }
         }
-        alert.addAction(done)
-        alert.preferredAction = done
-        editor?.view.present(alert)
+        editor?.ask(BlockPrompt("Describe this image", message: "VoiceOver reads this to people who can’t see it.", fields: [field],
+                                buttons: [.init("Cancel", role: .cancel), done]))
     }
 
     // MARK: Menu
 
     private func action(_ title: String, _ symbol: String, _ attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off, _ run: @escaping (ImageBlockView) -> Void) -> UIAction {
-        UIAction(title: title, image: UIImage(systemName: symbol), attributes: attributes, state: state) { [weak self] _ in if let self { run(self) } }
+        UIAction(title: title, image: editor?.theme.image(symbol), attributes: attributes, state: state) { [weak self] _ in if let self { run(self) } }
     }
 
     var options: [UIMenuElement] {
-        let align = UIMenu(title: "Align", image: UIImage(systemName: block.imageAlignment.symbol), children: ImageAlignment.allCases.map { align in
+        let align = UIMenu(title: "Align", image: editor?.theme.image(block.imageAlignment.symbol), children: ImageAlignment.allCases.map { align in
             action(align.title, align.symbol, state: block.imageAlignment == align ? .on : .off) { $0.align(align) }
         })
         // Once the menu has gone, or it takes the caret back with it.

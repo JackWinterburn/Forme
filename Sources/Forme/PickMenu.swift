@@ -4,7 +4,7 @@ import UIKit
 
 /// A list that opens at the caret and narrows as you type: the slash menu, dates and emoji. What's in it is up to each.
 class PickMenu: UIView {
-    static let rowHeight: CGFloat = 40
+    static let rowHeight: CGFloat = 44
     static let width: CGFloat = 260
 
     struct Item {
@@ -22,6 +22,7 @@ class PickMenu: UIView {
     let theme: BlockTheme
     private(set) var items: [Item] = []
     private(set) var chosen = 0
+    private let card = UIView()
     private let scroll = UIScrollView()
     private var rows: [Row] = []
     /// The height there is room for.
@@ -35,19 +36,27 @@ class PickMenu: UIView {
     init(trigger: String, theme: BlockTheme, name: String) {
         (self.trigger, self.theme) = (trigger, theme)
         super.init(frame: .zero)
-        let backdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
-        backdrop.layer.cornerRadius = 12
-        backdrop.clipsToBounds = true
-        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(backdrop)
+        card.backgroundColor = theme.card
+        card.layer.cornerRadius = 16
+        card.layer.borderWidth = 1
+        card.clipsToBounds = true
+        card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(card)
         scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         scroll.contentInset = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
-        backdrop.contentView.addSubview(scroll)
-        layer.shadowOpacity = 0.18
-        layer.shadowRadius = 14
-        layer.shadowOffset = CGSize(width: 0, height: 5)
+        card.addSubview(scroll)
+        layer.shadowRadius = 18
+        layer.shadowOffset = CGSize(width: 0, height: 16)
         accessibilityIdentifier = name
         isHidden = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (menu: PickMenu, _) in menu.colour() }
+        colour()
+    }
+
+    /// Layers don't follow light and dark by themselves.
+    private func colour() {
+        traitCollection.performAsCurrent { card.layer.borderColor = theme.hairline.cgColor }
+        layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.7 : 0.16
     }
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
@@ -91,19 +100,21 @@ class PickMenu: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 12).cgPath
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 16).cgPath
         for (index, row) in rows.enumerated() { row.frame = CGRect(x: 6, y: CGFloat(index) * Self.rowHeight, width: bounds.width - 12, height: Self.rowHeight) }
         scroll.contentSize = CGSize(width: bounds.width, height: CGFloat(rows.count) * Self.rowHeight)
     }
 
     private final class Row: UIControl {
         var onHover: (() -> Void)?
-        var isChosen = false { didSet { backgroundColor = isChosen ? .tertiarySystemFill : .clear } }
+        var isChosen = false { didSet { backgroundColor = isChosen ? chosenFill : .clear } }
+        private let chosenFill: UIColor
         private let icon = UIImageView(), emoji = UILabel(), title = UILabel(), detail = UILabel()
 
         init(_ item: Item, _ theme: BlockTheme) {
+            chosenFill = theme.selected
             super.init(frame: .zero)
-            layer.cornerRadius = 8
+            layer.cornerRadius = 10
             icon.image = item.image
             icon.tintColor = theme.quiet
             icon.contentMode = .center
@@ -111,9 +122,10 @@ class PickMenu: UIView {
             emoji.font = .systemFont(ofSize: 20)
             emoji.textAlignment = .center
             title.text = item.title
-            title.font = .systemFont(ofSize: 15)
+            title.font = theme.interfaceFont(15)
+            title.textColor = theme.text
             detail.text = item.detail
-            detail.font = item.isTyped ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 12)
+            detail.font = theme.interfaceFont(12, isMono: item.isTyped)
             detail.textColor = item.isTyped ? theme.faint : theme.quiet
             detail.textAlignment = .right
             detail.adjustsFontSizeToFitWidth = true
@@ -161,10 +173,10 @@ final class DateMenu: PickMenu {
         guard !typed.hasPrefix(" "), typed.count < 24 else { return false }
         let found = reader.suggestions(for: typed)
         shown = found.map { .date($0.stamp) }
-        var items = found.map { Item(title: $0.title, detail: $0.detail, image: UIImage(systemName: $0.stamp.minutes == nil ? "calendar" : "clock")) }
+        var items = found.map { Item(title: $0.title, detail: $0.detail, image: theme.image($0.stamp.minutes == nil ? "calendar" : "clock")) }
         if typed.isEmpty {
             shown.append(.calendar)
-            items.append(Item(title: "Pick a date…", image: UIImage(systemName: "calendar.badge.plus")))
+            items.append(Item(title: "Pick a date…", image: theme.image("calendar.badge.plus")))
         }
         offer(items)
         return true

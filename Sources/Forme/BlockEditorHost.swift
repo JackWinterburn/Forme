@@ -24,10 +24,10 @@ final class BlockHandle: UIView, UIPointerInteractionDelegate {
     /// From the moment a finger or the mouse is down, until it's up or has become a drag.
     private(set) var isPressed = false
 
-    init(_ color: UIColor) {
+    init(_ theme: BlockTheme) {
         super.init(frame: CGRect(x: 0, y: 0, width: 28, height: 32))
-        let dots = UIImageView(image: UIImage(systemName: "circle.grid.2x2.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11)))
-        dots.tintColor = color
+        let dots = UIImageView(image: theme.image("circle.grid.2x2.fill", size: 15, UIImage.SymbolConfiguration(pointSize: 11)))
+        dots.tintColor = theme.faint
         dots.contentMode = .center
         dots.frame = bounds
         dots.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -41,6 +41,11 @@ final class BlockHandle: UIView, UIPointerInteractionDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
+
+    /// Room for a finger. It reaches into the margin rather than over the words.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.inset(by: UIEdgeInsets(top: -6, left: -12, bottom: -6, right: -4)).contains(point)
+    }
 
     override func accessibilityActivate() -> Bool {
         onPress?()
@@ -91,7 +96,7 @@ final class BlockEditorHost: UIView {
 
     init(_ text: BlockTextView) {
         self.text = text
-        handle = BlockHandle(text.theme.faint)
+        handle = BlockHandle(text.theme)
         rail = ContentsRail(text)
         super.init(frame: .zero)
         backgroundColor = text.theme.background
@@ -232,21 +237,21 @@ final class BlockEditorHost: UIView {
         func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
             var on = false
             if case .turnInto(let kind) = command { on = text.editor?.state.kind == kind }
-            return UIAction(title: command.title, image: command.image, attributes: attributes, state: on ? .on : .off) { [weak text] _ in
+            return UIAction(title: command.title, image: command.icon(in: text.theme), attributes: attributes, state: on ? .on : .off) { [weak text] _ in
                 text?.run(command)
             }
         }
         let info = text.info(at: range.location), isText = info.kind.isText
         let isToggle = info.kind == .toggle, isFolded = text.folded.contains(handled)
         let fold = isToggle || text.hasSection(info, at: range.location) ? [UIMenu(options: .displayInline, children: [
-            UIAction(title: (isFolded ? "Unfold " : "Fold ") + (isToggle ? "toggle" : "section"), image: BlockCommand.fold.image) { [weak text] _ in text?.toggleFold(handled) },
+            UIAction(title: (isFolded ? "Unfold " : "Fold ") + (isToggle ? "toggle" : "section"), image: BlockCommand.fold.icon(in: text.theme)) { [weak text] _ in text?.toggleFold(handled) },
         ])] : []
-        let kinds = UIMenu(title: "Turn into", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
+        let kinds = UIMenu(title: "Turn into", image: text.theme.image("arrow.triangle.2.circlepath"), children: BlockCommand.kinds.map { action(.turnInto($0)) })
         let own = (text.embedViews[handled]?.view as? EmbedOptions)?.options ?? []
-        let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: UIImage(systemName: "lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
+        let callout = info.kind == .callout ? [UIAction(title: "Icon and colour…", image: text.theme.image("lightbulb")) { [weak text] _ in text?.chooseIcon(handled) }] : []
         let code: [UIMenuElement] = info.kind != .code ? [] : [text.languageMenu(handled, info.props["language"]?.string),
-                                              UIAction(title: "Copy code", image: UIImage(systemName: "doc.on.doc")) { [weak text] _ in text?.copyCode(handled) }]
-        let date = text.dateToChange(in: range).map { index in [UIAction(title: "Change date…", image: UIImage(systemName: "calendar")) { [weak text] _ in text?.chooseDate(at: index) }] } ?? []
+                                              UIAction(title: "Copy code", image: text.theme.image("doc.on.doc")) { [weak text] _ in text?.copyCode(handled) }]
+        let date = text.dateToChange(in: range).map { index in [UIAction(title: "Change date…", image: text.theme.image("calendar")) { [weak text] _ in text?.chooseDate(at: index) }] } ?? []
         var children: [UIMenuElement] = isText ? [kinds] : []
         children.append(text.colorMenu())
         children += callout
@@ -264,16 +269,16 @@ final class BlockEditorHost: UIView {
     /// What there is about the container a block is in, in its options.
     private func columns(for text: BlockTextView, _ range: NSRange) -> [UIMenuElement] {
         func action(_ command: BlockCommand, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
-            UIAction(title: command.title, image: command.image, attributes: attributes) { [weak text] _ in text?.run(command) }
+            UIAction(title: command.title, image: command.icon(in: text.theme), attributes: attributes) { [weak text] _ in text?.run(command) }
         }
         if let container = text.container, container.block.kind == .tabs, let part = container.part(of: text) {
-            return [UIMenu(title: "Tabs", image: BlockCommand.tabs.image, children: text.tabMenu(container.block.id, part, inTab: true))]
+            return [UIMenu(title: "Tabs", image: BlockCommand.tabs.icon(in: text.theme), children: text.tabMenu(container.block.id, part, inTab: true))]
         }
         if let container = text.container, container.block.kind == .synced {
-            return [UIMenu(title: "Synced block", image: BlockCommand.synced.image, children: text.syncedMenu(container.block.id, inside: true))]
+            return [UIMenu(title: "Synced block", image: BlockCommand.synced.icon(in: text.theme), children: text.syncedMenu(container.block.id, inside: true))]
         }
         guard text.container?.block.kind == .columns else { return (text.canSync(range) ? [action(.sync)] : []) + (text.canPutBeside(range) ? [action(.putBeside)] : []) }
-        return [UIMenu(title: "Columns", image: BlockCommand.columns(2).image, children: [[ColumnCommand.moveLeft, .moveRight, .moveOut], [.add, .even, .duplicate], [.takeApart, .delete]].map { group in
+        return [UIMenu(title: "Columns", image: BlockCommand.columns(2).icon(in: text.theme), children: [[ColumnCommand.moveLeft, .moveRight, .moveOut], [.add, .even, .duplicate], [.takeApart, .delete]].map { group in
             UIMenu(options: .displayInline, children: group.map { action(.column($0), text.canRun($0) ? $0 == .delete ? .destructive : [] : .disabled) })
         })]
     }

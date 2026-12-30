@@ -68,6 +68,9 @@ public final class BlockEditor {
     /// Called when a section is folded or unfolded here.
     @ObservationIgnored public var onFold: (() -> Void)?
 
+    /// Your app's own way of asking, say for a link's address. Without it the system's alerts are used.
+    @ObservationIgnored public var prompts: (any BlockPrompts)?
+
     /// What bookmarks and attached files need from your app.
     @ObservationIgnored public let media = BlockMedia()
 

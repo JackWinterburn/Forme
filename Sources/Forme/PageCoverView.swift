@@ -54,7 +54,7 @@ final class CoverView: UIView {
     private var theme = BlockTheme()
     private var shown: URL?
     private var loading: Task<Void, Never>?
-    private let picture = UIImageView(), gradient = CAGradientLayer(), message = UILabel(), done = UIButton(type: .system), hint = PaddedLabel()
+    private let picture = UIImageView(), gradient = CAGradientLayer(), message = UILabel(), done = ReachingButton(type: .system), hint = PaddedLabel()
     /// Where it is while it's being dragged.
     private var position = 0.5
     private var start = 0.5
@@ -69,8 +69,6 @@ final class CoverView: UIView {
         gradient.startPoint = CGPoint(x: 0, y: 0.5)
         gradient.endPoint = CGPoint(x: 1, y: 0.5)
         layer.addSublayer(gradient)
-        message.font = .preferredFont(forTextStyle: .footnote)
-        message.textColor = .secondaryLabel
         message.textAlignment = .center
         for view in [picture, message, hint, done] { addSubview(view) }
 
@@ -84,7 +82,6 @@ final class CoverView: UIView {
         done.configuration = look
         done.addAction(UIAction { [weak self] _ in self?.isMoving = false }, for: .touchUpInside)
         hint.text = "Drag the picture up or down"
-        hint.font = .systemFont(ofSize: 13, weight: .medium)
         hint.textColor = .white
         hint.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         hint.textAlignment = .center
@@ -107,6 +104,7 @@ final class CoverView: UIView {
         self.theme = theme
         guard cover != self.cover || url != shown else { return }
         self.cover = cover
+        dress()
         if case .picture(_, let place)? = cover {
             position = place
             if url != shown {
@@ -120,6 +118,18 @@ final class CoverView: UIView {
         }
         colour()
         setNeedsLayout()
+    }
+
+    private func dress() {
+        message.font = theme.interfaceFont(13, style: .footnote)
+        message.textColor = theme.quiet
+        hint.font = theme.interfaceFont(13, .medium)
+        let font = theme.interfaceFont(15, .medium)
+        done.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { words in
+            var words = words
+            words.font = font
+            return words
+        }
     }
 
     private func load(_ url: URL?) {

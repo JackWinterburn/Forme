@@ -42,7 +42,7 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
     private var closedFrame = CGRect.zero, openFrame = CGRect.zero
     /// Between one dash and the next. Less when there are many.
     private var step = ContentsRail.spacing
-    private let panel = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+    private let panel = UIView()
     private let list = UITableView(frame: .zero, style: .plain)
     /// For the view behind, as a tap anywhere else closes the list.
     let outsideTap = UITapGestureRecognizer()
@@ -57,7 +57,8 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
         layer.addSublayer(mark)
 
         panel.isHidden = true
-        panel.layer.cornerRadius = 12
+        panel.layer.cornerRadius = 16
+        panel.layer.borderWidth = 1
         panel.clipsToBounds = true
         list.backgroundColor = .clear
         list.separatorStyle = .none
@@ -66,11 +67,11 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
         list.register(Cell.self, forCellReuseIdentifier: "heading")
         (list.dataSource, list.delegate) = (self, self)
         list.accessibilityLabel = "Contents"
-        panel.contentView.addSubview(list)
+        panel.addSubview(list)
         addSubview(panel)
         layer.shadowOpacity = 0
-        layer.shadowRadius = 14
-        layer.shadowOffset = CGSize(width: 0, height: 5)
+        layer.shadowRadius = 18
+        layer.shadowOffset = CGSize(width: 0, height: 16)
 
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -99,7 +100,9 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
 
     private func colour() {
         guard let theme = text?.theme else { return }
+        panel.backgroundColor = theme.card
         traitCollection.performAsCurrent {
+            panel.layer.borderColor = theme.hairline.cgColor
             dashes.fillColor = theme.faint.cgColor
             mark.backgroundColor = theme.accent.cgColor
         }
@@ -170,8 +173,8 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
         frame = isOpen ? openFrame : closedFrame
         panel.frame = CGRect(origin: .zero, size: openFrame.size)
         list.frame = panel.frame
-        layer.shadowPath = isOpen ? UIBezierPath(roundedRect: bounds, cornerRadius: 12).cgPath : nil
-        layer.shadowOpacity = isOpen ? 0.18 : 0
+        layer.shadowPath = isOpen ? UIBezierPath(roundedRect: bounds, cornerRadius: 16).cgPath : nil
+        layer.shadowOpacity = !isOpen ? 0 : traitCollection.userInterfaceStyle == .dark ? 0.7 : 0.16
         dashes.isHidden = isOpen
         mark.isHidden = isOpen || current == nil
     }
@@ -282,8 +285,8 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
 
     // MARK: The list
 
-    private var font: UIFont { .preferredFont(forTextStyle: .subheadline, compatibleWith: traitCollection) }
-    private var rowHeight: CGFloat { max((font.lineHeight + 14).rounded(.up), 34) }
+    private var font: UIFont { (text?.theme ?? BlockTheme()).interfaceFont(15, style: .subheadline, traits: traitCollection) }
+    private var rowHeight: CGFloat { max((font.lineHeight + 14).rounded(.up), 44) }
 
     func tableView(_ list: UITableView, numberOfRowsInSection section: Int) -> Int { headings.count }
 
@@ -297,10 +300,10 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
         guard let theme = text?.theme, headings.indices.contains(index) else { return }
         let heading = headings[index], isCurrent = index == current
         cell.title.text = heading.title
-        cell.title.font = isCurrent ? .systemFont(ofSize: font.pointSize, weight: .semibold) : font
+        cell.title.font = isCurrent ? theme.fonts?(.standard, true, font.pointSize, .semibold, false) ?? .systemFont(ofSize: font.pointSize, weight: .semibold) : font
         cell.title.textColor = isCurrent ? theme.accent : heading.level == headings.topLevel ? theme.text : theme.quiet
         cell.depth = heading.level - headings.topLevel
-        cell.back.backgroundColor = theme.fill
+        cell.back.backgroundColor = theme.selected
         cell.accessibilityLabel = heading.title
         cell.accessibilityTraits = isCurrent ? [.button, .selected] : .button
     }
@@ -327,7 +330,7 @@ final class ContentsRail: UIView, UITableViewDataSource, UITableViewDelegate, UI
             super.init(style: style, reuseIdentifier: reuseIdentifier)
             backgroundColor = .clear
             selectionStyle = .none
-            back.layer.cornerRadius = 7
+            back.layer.cornerRadius = 10
             back.isHidden = true
             contentView.addSubview(back)
             contentView.addSubview(title)

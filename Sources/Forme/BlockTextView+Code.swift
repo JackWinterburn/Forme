@@ -15,7 +15,7 @@ extension BlockTheme {
     }
 
     /// Room above the code for its buttons. There are none on paper.
-    var codeHeader: CGFloat { hasControls ? (UIFont.preferredFont(forTextStyle: .caption1).lineHeight + 12).rounded() : 0 }
+    var codeHeader: CGFloat { hasControls ? (interfaceFont(12, style: .caption1).lineHeight + 12).rounded() : 0 }
 }
 
 /// Remembers how each block of code was read, so only one that has changed is read again.
@@ -140,7 +140,7 @@ extension BlockTextView {
         func action(_ title: String, _ name: String?) -> UIAction { UIAction(title: title, state: name == now ? .on : .off) { [weak self] _ in self?.setLanguage(name, on: id) } }
         // One this version can't colour is still what the code is in.
         let other = now.flatMap { name in CodeLanguage(named: name) == nil ? [action(name.capitalized, name)] : nil } ?? []
-        return UIMenu(title: "Language", image: UIImage(systemName: "chevron.left.forwardslash.chevron.right"),
+        return UIMenu(title: "Language", image: format.theme.image("chevron.left.forwardslash.chevron.right"),
                       children: [action(CodeLanguage.plainTitle, nil)] + other + CodeLanguage.allCases.map { action($0.title, $0.rawValue) })
     }
 
@@ -173,11 +173,13 @@ extension BlockTextView {
 
 /// The language of some code and a button to copy it, in the corner above it.
 final class CodeBar: UIView {
-    let language = UIButton(configuration: .plain()), copy = UIButton(configuration: .plain())
+    let language = ReachingButton(configuration: .plain()), copy = ReachingButton(configuration: .plain())
+    private let theme: BlockTheme
     private var shown: String??
     private var copied = 0
 
     init(_ theme: BlockTheme, onCopy: @escaping () -> Void) {
+        self.theme = theme
         super.init(frame: .zero)
         let row = UIStackView(arrangedSubviews: [language, copy])
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -189,12 +191,14 @@ final class CodeBar: UIView {
             button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 7, bottom: 2, trailing: 7)
             button.isPointerInteractionEnabled = true
         }
+        // Asked for each time, or it keeps the size the words were when the bar was made.
         language.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { words in
             var words = words
-            words.font = .preferredFont(forTextStyle: .caption1)
+            words.font = theme.interfaceFont(12, style: .caption1)
             return words
         }
         language.configuration?.titleLineBreakMode = .byTruncatingTail
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (bar: CodeBar, _) in bar.language.setNeedsUpdateConfiguration() }
         language.showsMenuAsPrimaryAction = true
         language.accessibilityLabel = "Language"
         language.accessibilityIdentifier = "codeLanguage"
@@ -217,7 +221,20 @@ final class CodeBar: UIView {
         language.menu = menu
     }
 
-    private func setCopy(_ symbol: String) { copy.configuration?.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption1, scale: .small)) }
+    /// The buttons reach above and below the bar, so that a finger can press them.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if !isHidden, alpha > 0.01, isUserInteractionEnabled,
+           let button = [copy, language].first(where: { !$0.isHidden && $0.point(inside: convert(point, to: $0), with: event) }) { return button }
+        return super.hitTest(point, with: event)
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: 0, dy: min((bounds.height - 44) / 2, 0)).contains(point)
+    }
+
+    private func setCopy(_ symbol: String) {
+        copy.configuration?.image = theme.image(symbol, size: 17, UIImage.SymbolConfiguration(textStyle: .caption1, scale: .small))
+    }
 
     func showCopied() {
         copied += 1

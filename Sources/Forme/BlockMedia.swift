@@ -61,9 +61,7 @@ public final class BlockMedia {
 
     func tell(_ title: String, _ message: String) {
         told = "\(title) \(message)"
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        editor?.view.present(alert)
+        editor?.ask(BlockPrompt(title, message: message, buttons: [.init("OK", role: .main)]))
     }
 
     // MARK: Bookmarks

@@ -118,10 +118,13 @@ public enum BlockCommand: Hashable, Sendable {
         }
     }
 
-    /// Its icon. Headings are H1 to H4, which the system has no symbols for.
-    @MainActor public var image: UIImage {
-        if case .color(let choice) = self { return choice.image }
-        if case .blockColor(let choice) = self { return choice.image }
+    /// Its icon as the system draws it.
+    @MainActor public var image: UIImage { icon(in: BlockTheme()) }
+
+    /// Its icon, drawn the theme's way. Headings are H1 to H4, which there are no symbols for.
+    @MainActor public func icon(in theme: BlockTheme) -> UIImage {
+        if case .color(let choice) = self { return choice.image(theme) }
+        if case .blockColor(let choice) = self { return choice.image(theme) }
         let level: String? = switch self {
         case .turnInto(.heading1): "H1"
         case .turnInto(.heading2): "H2"
@@ -129,8 +132,8 @@ public enum BlockCommand: Hashable, Sendable {
         case .turnInto(.heading4): "H4"
         default: nil
         }
-        guard let level else { return UIImage(systemName: symbol) ?? UIImage() }
-        let words = NSAttributedString(string: level, attributes: [.font: UIFont.systemFont(ofSize: 14, weight: .semibold)])
+        guard let level else { return theme.image(symbol) ?? UIImage() }
+        let words = NSAttributedString(string: level, attributes: [.font: theme.interfaceFont(14, .semibold)])
         let size = words.size()
         return UIGraphicsImageRenderer(size: size).image { _ in words.draw(at: .zero) }.withRenderingMode(.alwaysTemplate)
     }
@@ -258,20 +261,20 @@ public enum BlockCommand: Hashable, Sendable {
         (.duplicate, "d", .command), (.toggleDone, "\r", .command), (.fold, "t", [.command, .alternate]),
     ]
 
-    @MainActor var keyCommand: UIKeyCommand? {
+    @MainActor func keyCommand(_ theme: BlockTheme) -> UIKeyCommand? {
         guard let index = Self.shortcuts.firstIndex(where: { $0.command == self }) else { return nil }
         let shortcut = Self.shortcuts[index]
-        let command = UIKeyCommand(title: title, image: image, action: #selector(BlockTextView.runShortcut(_:)),
+        let command = UIKeyCommand(title: title, image: icon(in: theme), action: #selector(BlockTextView.runShortcut(_:)),
                                    input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
         command.wantsPriorityOverSystemBehavior = true
         return command
     }
 
     /// For the menu bar, which also lists kinds of block without a shortcut.
-    @MainActor var menuCommand: UICommand? {
-        if let keyCommand { return keyCommand }
+    @MainActor func menuCommand(_ theme: BlockTheme) -> UICommand? {
+        if let command = keyCommand(theme) { return command }
         guard case .turnInto(let kind) = self else { return nil }
-        return UICommand(title: title, image: image, action: #selector(BlockTextView.runShortcut(_:)), propertyList: kind.rawValue)
+        return UICommand(title: title, image: icon(in: theme), action: #selector(BlockTextView.runShortcut(_:)), propertyList: kind.rawValue)
     }
 
     /// What an item made by either of those does.
@@ -311,15 +314,16 @@ public enum BlockMenu {
     private(set) static var isInstalled = false
 
     /// Call from `buildMenu(with:)`. Takes the place of the system's own Format menu, which not every app is given.
-    public static func install(in builder: UIMenuBuilder) {
+    /// The theme is for the icons, which an app may draw its own.
+    public static func install(in builder: UIMenuBuilder, theme: BlockTheme = BlockTheme()) {
         guard builder.menu(for: .edit) != nil else { return }
         builder.remove(menu: .format)
-        builder.insertSibling(make(), afterMenu: .edit)
+        builder.insertSibling(make(theme), afterMenu: .edit)
         isInstalled = true
     }
 
-    static func make() -> UIMenu {
-        func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap(\.menuCommand)) }
+    static func make(_ theme: BlockTheme = BlockTheme()) -> UIMenu {
+        func group(_ commands: [BlockCommand]) -> UIMenu { UIMenu(options: .displayInline, children: commands.compactMap { $0.menuCommand(theme) }) }
         return UIMenu(title: "Format", identifier: .format, children: [
             group([.style(.bold), .style(.italic), .style(.underline), .style(.strikethrough), .style(.highlight), .style(.code), .lastColor, .link, .inlineEquation]),
             group(BlockCommand.kinds.map { .turnInto($0) }),

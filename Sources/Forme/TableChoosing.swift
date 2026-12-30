@@ -187,7 +187,7 @@ extension TableBlockView: UIGestureRecognizerDelegate {
     var options: [UIMenuElement] {
         let items: [(TableCommand, WritableKeyPath<BlockTable, Bool>)] = [(.header, \.hasHeader), (.headerColumn, \.hasHeaderColumn), (.fitWidth, \.fitsWidth)]
         return [UIMenu(options: .displayInline, children: items.map { command, key in
-            UIAction(title: command.title, image: command.image, state: table[keyPath: key] ? .on : .off) { [weak self] _ in self?.change(command.title) { $0[keyPath: key].toggle() } }
+            UIAction(title: command.title, image: command.image(theme), state: table[keyPath: key] ? .on : .off) { [weak self] _ in self?.change(command.title) { $0[keyPath: key].toggle() } }
         })]
     }
 }
