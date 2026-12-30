@@ -6,6 +6,7 @@ import SwiftUI
 public struct FormatBar: View {
     private let editor: BlockEditor
     private let canAddImages: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     public init(_ editor: BlockEditor, canAddImages: Bool = true) {
         self.editor = editor
@@ -20,6 +21,12 @@ public struct FormatBar: View {
     }
 
     private var theme: BlockTheme { editor.theme }
+
+    /// The words here stop growing before they push the buttons off the bar, as words in the app's other bars do.
+    private func face(_ size: CGFloat, style: UIFont.TextStyle? = nil) -> Font {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(textSize, .xxxLarge)))
+        return Font(theme.interfaceFont(size, .medium, style: style, traits: traits) as CTFont)
+    }
 
     private var buttons: some View {
         HStack(spacing: 0) {
@@ -46,8 +53,8 @@ public struct FormatBar: View {
     private var addButton: some View {
         Button { editor.run(.addBlock) } label: {
             HStack(spacing: 6) {
-                theme.picture(BlockCommand.addBlock.symbol, size: 20).font(theme.face(16, .medium, style: nil))
-                Text("Add").font(theme.face(15, .medium, style: .subheadline)).lineLimit(1).fixedSize()
+                theme.picture(BlockCommand.addBlock.symbol, size: 20).font(face(16))
+                Text("Add").font(face(15, style: .subheadline)).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 10)
             .frame(minWidth: 44, minHeight: 44)
@@ -66,7 +73,7 @@ public struct FormatBar: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(editor.state.kind.map { BlockCommand.turnInto($0).title } ?? "Mixed").font(theme.face(15, .medium, style: .subheadline)).lineLimit(1).fixedSize()
+                Text(editor.state.kind.map { BlockCommand.turnInto($0).title } ?? "Mixed").font(face(15, style: .subheadline)).lineLimit(1).fixedSize()
                 theme.picture("chevron.up.chevron.down", size: 13).font(theme.face(11, style: nil))
             }
             .padding(.horizontal, 10)
@@ -79,7 +86,7 @@ public struct FormatBar: View {
 
     private func tableMenu(_ table: TableState) -> some View {
         Menu { TableMenuItems(theme: theme, groups: TableCommand.menu(table)) { editor.run(.table($0)) } } label: {
-            theme.picture("tablecells", size: 20).font(theme.face(16, .medium, style: nil)).frame(width: 44, height: 44).contentShape(.rect)
+            theme.picture("tablecells", size: 20).font(face(16)).frame(width: 44, height: 44).contentShape(.rect)
         }
         .accessibilityLabel("Table")
     }
@@ -89,7 +96,7 @@ public struct FormatBar: View {
     private func button(_ command: BlockCommand, isOn: Bool = false) -> some View {
         Button { editor.run(command) } label: {
             theme.picture(command.symbol, size: 20)
-                .font(theme.face(16, .medium, style: nil))
+                .font(face(16))
                 .foregroundStyle(Color(isOn ? theme.onAccent : theme.text))
                 .frame(width: 44, height: 44)
                 .background(isOn ? Color(theme.accent) : .clear, in: .rect(cornerRadius: 12))

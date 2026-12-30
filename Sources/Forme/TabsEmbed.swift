@@ -151,6 +151,8 @@ private final class TabButton: UIButton {
         preferredBehavioralStyle = .pad
         isPointerInteractionEnabled = true
         accessibilityIdentifier = "tab"
+        // A popover over the page greys the tint, which took the chosen tab's words with it and left it solid black.
+        tintAdjustmentMode = .normal
     }
 
     required init?(coder: NSCoder) { fatalError("Made in code") }
